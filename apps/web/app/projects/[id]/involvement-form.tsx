@@ -19,6 +19,8 @@ export type OpenQuestion = {
 };
 
 type Props = {
+  formId?: string;
+  hideSubmit?: boolean;
   interactions: Interaction[];
   openQuestions: OpenQuestion[];
   feedback: string;
@@ -31,6 +33,8 @@ type Props = {
 };
 
 export function InvolvementForm({
+  formId = "involvement-form",
+  hideSubmit = false,
   interactions,
   openQuestions,
   feedback,
@@ -82,8 +86,11 @@ export function InvolvementForm({
   return (
     <div className="involvement-panel">
       <header className="involvement-header">
-        <h3>Needs your involvement</h3>
-        <span className="pill pill-warn">{pendingCount} open</span>
+        <div>
+          <h3 className="section-title">Your input</h3>
+          <p className="section-sub muted">Structured answers for the Analyst agent</p>
+        </div>
+        {pendingCount > 0 && <span className="chip chip-alert">{pendingCount} open</span>}
       </header>
       {pendingCount === 0 ? (
         <p className="muted">
@@ -98,6 +105,7 @@ export function InvolvementForm({
       )}
 
       <form
+        id={formId}
         className="involvement-form"
         onSubmit={(e) => {
           e.preventDefault();
@@ -206,9 +214,9 @@ export function InvolvementForm({
           />
         </fieldset>
 
-        {!disabled && (
+        {!disabled && !hideSubmit && (
           <button type="submit" disabled={busy || (pendingCount === 0 && !feedback.trim())}>
-            {busy ? "Sending…" : pendingCount > 0 ? "Submit answers" : "Send feedback only"}
+            {busy ? "Analyst is thinking…" : pendingCount > 0 ? "Submit answers" : "Send feedback only"}
           </button>
         )}
       </form>

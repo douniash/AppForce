@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { formatCostDual } from "@/lib/format-cost";
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPost } from "@/lib/api";
 
@@ -10,6 +11,7 @@ type Project = {
   category: string;
   status: string;
   budget_eur: number;
+  cost_month_eur: number;
   profiles: { profile_key: string }[];
 };
 
@@ -111,6 +113,7 @@ export function ProjectList() {
                 <th>Name</th>
                 <th>Status</th>
                 <th>Budget</th>
+                <th>AI cost (month)</th>
                 <th>Profiles</th>
               </tr>
             </thead>
@@ -124,6 +127,7 @@ export function ProjectList() {
                     <span className="pill">{p.status}</span>
                   </td>
                   <td>€{p.budget_eur.toFixed(2)}</td>
+                  <td>{formatCostDual(p.cost_month_eur ?? 0)}</td>
                   <td>{p.profiles.map((x) => x.profile_key).join(", ")}</td>
                 </tr>
               ))}

@@ -1,8 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiGet, apiPost } from "@/lib/api";
+import { apiPostAnalystStream, livePreviewFromStream } from "@/lib/stream";
 import { InvolvementForm, type Interaction } from "./involvement-form";
+import { StudioProgress, type InvolvementProgress } from "./studio-progress";
 
 type Message = { id: string; role: string; content: string; created_at: string };
 type Item = {
@@ -23,6 +26,7 @@ type Version = {
   items: Item[];
   messages: Message[];
   pending_interactions: Interaction[];
+  involvement_progress: InvolvementProgress;
   can_submit: boolean;
   critical_open_count: number;
 };
@@ -38,8 +42,14 @@ type Project = {
   name: string;
   status: string;
   budget_eur: number;
+  cost_month_eur: number;
+  cost_actual_eur: number;
   profiles: { profile_key: string }[];
 };
+
+type StudioTab = "action" | "requirements" | "plan";
+
+const FORM_ID = "studio-involvement-form";
 
 export function RequirementsStudio({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<Project | null>(null);
@@ -48,7 +58,12 @@ export function RequirementsStudio({ projectId }: { projectId: string }) {
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [showChat, setShowChat] = useState(false);
+  const [streamBuffer, setStreamBuffer] = useState("");
+  const [livePreview, setLivePreview] = useState<string | null>(null);
+  const [tab, setTab] = useState<StudioTab>("action");
+  const [drawer, setDrawer] = useState<"history" | null>(null);
+  const [expandedTypes, setExpandedTypes] = useState<Record<string, boolean>>({});
+  const [planNotice, setPlanNotice] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const p = await apiGet<Project>(`/projects/${projectId}`);
@@ -76,10 +91,30 @@ export function RequirementsStudio({ projectId }: { projectId: string }) {
     return v.items.filter((i) => i.type !== "interaction");
   }, [v]);
 
+  const groupedRequirements = useMemo(() => {
+    const map = new Map<string, Item[]>();
+    for (const item of capturedItems) {
+      const list = map.get(item.type) ?? [];
+      list.push(item);
+      map.set(item.type, list);
+    }
+    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [capturedItems]);
+
+  const pendingCount =
+    (v?.pending_interactions?.length ?? 0) + openQuestions.length;
+
+  useEffect(() => {
+    if (pendingCount > 0) setTab("action");
+  }, [pendingCount]);
+
   async function submitInvolvement() {
     if (!session || !v) return;
     setBusy(true);
     setError(null);
+    setStreamBuffer("");
+    setLivePreview("Analyst is thinking…");
+
     try {
       const payload: Record<string, string | string[]> = { ...answers };
       for (const q of openQuestions) {
@@ -89,15 +124,90 @@ export function RequirementsStudio({ projectId }: { projectId: string }) {
           delete payload[key];
         }
       }
-      await apiPost<Version>(`/requirement-versions/${v.id}/responses`, {
-        answers: payload,
-        feedback: feedback.trim() || null,
-      });
-      setFeedback("");
-      setAnswers({});
-      await refresh();
+      let accumulated = "";
+      let streamFailed: string | null = null;
+      await apiPostAnalystStream(
+        `/requirement-versions/${v.id}/responses/stream`,
+        { answers: payload, feedback: feedback.trim() || null },
+        (event) => {
+          if (event.type === "status") setLivePreview("Analyst is thinking…");
+          if (event.type === "delta") {
+            accumulated += event.text;
+            setStreamBuffer(accumulated);
+            setLivePreview(livePreviewFromStream(accumulated));
+          }
+          if (event.type === "error") streamFailed = event.message;
+          if (event.type === "complete") {
+            const version = event.version as Version;
+            setSession({
+              project_id: session.project_id,
+              project_status: event.project_status,
+              version,
+            });
+            setProject((prev) =>
+              prev ? { ...prev, status: event.project_status } : prev,
+            );
+            setFeedback("");
+            setAnswers({});
+            setLivePreview(null);
+            setStreamBuffer("");
+            void apiGet<Project>(`/projects/${projectId}`).then(setProject);
+            window.dispatchEvent(new CustomEvent("inbox-changed"));
+          }
+        },
+      );
+      if (streamFailed) throw new Error(streamFailed);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Send failed");
+      setLivePreview(null);
+      setStreamBuffer("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function skipToPlan() {
+    if (!session || !v) return;
+    if (
+      !window.confirm(
+        "Skip all remaining Analyst prompts and submit the implementation plan for approval? Open items will be marked as waived.",
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await apiPost<Version>(`/requirement-versions/${v.id}/skip-to-plan`);
+      await refresh();
+      setTab("plan");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Skip failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function refreshPlan() {
+    if (!v) return;
+    setBusy(true);
+    setError(null);
+    setPlanNotice(null);
+    try {
+      const updated = await apiPost<Version>(`/requirement-versions/${v.id}/regenerate-plan`, {});
+      setSession((prev) =>
+        prev ? { ...prev, project_status: prev.project_status, version: updated } : prev,
+      );
+      setTab("plan");
+      const chars = updated.plan_summary?.length ?? 0;
+      setPlanNotice(
+        chars > 0
+          ? `Plan updated (${chars.toLocaleString()} characters). Scroll the preview to review your answers.`
+          : "Plan was rebuilt but is empty — add requirements or answers first.",
+      );
+      void apiGet<Project>(`/projects/${projectId}`).then(setProject).catch(() => undefined);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Plan refresh failed");
     } finally {
       setBusy(false);
     }
@@ -110,11 +220,16 @@ export function RequirementsStudio({ projectId }: { projectId: string }) {
     try {
       await apiPost<Version>(`/requirement-versions/${v.id}/submit`);
       await refresh();
+      setTab("plan");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Submit failed");
     } finally {
       setBusy(false);
     }
+  }
+
+  function toggleType(type: string) {
+    setExpandedTypes((prev) => ({ ...prev, [type]: !prev[type] }));
   }
 
   if (!project || !session || !v) {
@@ -123,92 +238,245 @@ export function RequirementsStudio({ projectId }: { projectId: string }) {
 
   const locked = v.status !== "open";
   const interactions = v.pending_interactions ?? [];
+  const showPlanTab =
+    Boolean(v.plan_summary) ||
+    v.status === "open" ||
+    v.status === "awaiting_approval" ||
+    v.status === "approved";
 
   return (
-    <>
-      <div className="card project-hero">
-        <h2>{project.name}</h2>
-        <p className="muted">
-          Status <span className="pill">{session.project_status}</span> · Requirements v{v.number}{" "}
-          · <span className="pill">{v.status}</span>
-        </p>
-        {v.critical_open_count > 0 && (
-          <p className="involvement-banner">
-            {v.critical_open_count} item(s) need your input before you can submit the plan.
-          </p>
-        )}
+    <div className="studio-shell">
+      <header className="studio-hero">
+        <div className="studio-hero-glow" aria-hidden />
+        <div className="studio-topbar card glass">
+          <div className="studio-topbar-row">
+            <Link href="/projects" className="studio-back">
+              ← Projects
+            </Link>
+            <div className="studio-title-block">
+              <p className="studio-eyebrow">Requirements Studio</p>
+              <h2 className="studio-title">{project.name}</h2>
+            </div>
+            <div className="studio-meta">
+              <span className="chip">{session.project_status}</span>
+              <span className="chip chip-soft">v{v.number}</span>
+              <span className="chip chip-soft">{v.status}</span>
+              {pendingCount > 0 && (
+                <span className="chip chip-alert">{pendingCount} action needed</span>
+              )}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <StudioProgress
+        projectStatus={session.project_status}
+        versionStatus={v.status}
+        canSubmit={v.can_submit}
+        progress={v.involvement_progress}
+        budgetEur={project.budget_eur}
+        costMonthEur={project.cost_month_eur ?? 0}
+        costActualEur={project.cost_actual_eur ?? 0}
+      />
+
+      <div className="studio-toolbar card glass compact">
+        <div className="studio-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "action"}
+            className={tab === "action" ? "studio-tab active" : "studio-tab"}
+            onClick={() => setTab("action")}
+          >
+            Your action
+            {pendingCount > 0 && <span className="tab-count">{pendingCount}</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "requirements"}
+            className={tab === "requirements" ? "studio-tab active" : "studio-tab"}
+            onClick={() => setTab("requirements")}
+          >
+            Requirements
+            <span className="tab-count muted-count">{capturedItems.length}</span>
+          </button>
+          {showPlanTab && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "plan"}
+              className={tab === "plan" ? "studio-tab active" : "studio-tab"}
+              onClick={() => setTab("plan")}
+            >
+              Plan
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          className="btn-ghost studio-drawer-btn"
+          onClick={() => setDrawer("history")}
+        >
+          Conversation · {v.messages.length}
+        </button>
       </div>
 
-      <div className="studio-layout">
-        <div className="card involvement-card">
-          <InvolvementForm
-            interactions={interactions}
-            openQuestions={openQuestions}
-            feedback={feedback}
-            onFeedbackChange={setFeedback}
-            answers={answers}
-            onAnswersChange={setAnswers}
-            disabled={locked}
-            busy={busy}
-            onSubmit={() => void submitInvolvement()}
-          />
-          {error && <p className="error">{error}</p>}
+      {livePreview && (
+        <div className="card analyst-live studio-live" aria-live="polite">
+          <div className="analyst-live-head">
+            <span className="pulse-dot" />
+            <strong>Analyst</strong>
+            <span className="muted">{busy ? "working…" : "done"}</span>
+          </div>
+          <p>{livePreview}</p>
+          {streamBuffer.length > 0 && (
+            <p className="muted analyst-live-hint">Requirements update when the reply finishes…</p>
+          )}
         </div>
+      )}
 
-        <div className="studio-side">
-          <div className="card">
-            <h3>Captured requirements</h3>
+      <div className="studio-panel card elevated">
+        {tab === "action" && (
+          <div className="studio-panel-body">
+            {v.critical_open_count > 0 && (
+              <p className="involvement-banner compact">
+                {v.critical_open_count} item(s) block plan submission until answered.
+              </p>
+            )}
+            <InvolvementForm
+              formId={FORM_ID}
+              hideSubmit
+              interactions={interactions}
+              openQuestions={openQuestions}
+              feedback={feedback}
+              onFeedbackChange={setFeedback}
+              answers={answers}
+              onAnswersChange={setAnswers}
+              disabled={locked}
+              busy={busy}
+              onSubmit={() => void submitInvolvement()}
+            />
+          </div>
+        )}
+
+        {tab === "requirements" && (
+          <div className="studio-panel-body studio-req-panel">
             {capturedItems.length === 0 ? (
-              <p className="muted">Goals and details appear here as you answer.</p>
+              <p className="muted">No requirements yet. Use &quot;Your action&quot; to talk with the Analyst.</p>
             ) : (
-              <ul className="req-list">
-                {capturedItems.map((item) => (
-                  <li key={item.id}>
-                    <span className="pill">{item.type}</span>
-                    {item.severity === "critical" && item.type === "open_question" && (
-                      <span className="pill pill-warn">needs answer</span>
-                    )}
-                    <strong>{item.title}</strong>
-                    <p className="muted">{item.body}</p>
-                  </li>
-                ))}
+              <ul className="req-accordion">
+                {groupedRequirements.map(([type, items]) => {
+                  const open = expandedTypes[type] ?? false;
+                  return (
+                    <li key={type} className="req-accordion-item">
+                      <button
+                        type="button"
+                        className="req-accordion-trigger"
+                        onClick={() => toggleType(type)}
+                        aria-expanded={open}
+                      >
+                        <span className="chip chip-soft">{type}</span>
+                        <span>{items.length} item{items.length === 1 ? "" : "s"}</span>
+                        <span className="req-chevron">{open ? "▾" : "▸"}</span>
+                      </button>
+                      {open && (
+                        <ul className="req-accordion-body">
+                          {items.map((item) => (
+                            <li key={item.id}>
+                              <strong>{item.title}</strong>
+                              <p className="muted">{item.body}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
+          </div>
+        )}
+
+        {tab === "plan" && showPlanTab && (
+          <div className="studio-panel-body studio-plan-panel">
+            <div className="studio-plan-actions">
+              <button type="button" className="secondary" onClick={() => void refreshPlan()} disabled={busy}>
+                {busy ? "Updating…" : "Update plan from my answers"}
+              </button>
+              <p className="muted studio-plan-hint">
+                Rebuilds the plan from your prompts, interview rounds, and requirements catalog.
+              </p>
+              {planNotice && <p className="studio-plan-notice">{planNotice}</p>}
+              {error && <p className="error">{error}</p>}
+            </div>
+            {v.plan_summary ? (
+              <pre key={v.plan_summary.length} className="plan-preview plan-preview-tall">
+                {v.plan_summary}
+              </pre>
+            ) : (
+              <p className="muted">
+                No plan text yet. Use the button above to preview what will be submitted for approval.
+              </p>
+            )}
+          </div>
+        )}
+
+        {error && <p className="error studio-panel-error">{error}</p>}
+      </div>
+
+      {!locked && (
+        <footer className="studio-footer card glass">
+          <div className="studio-footer-actions">
+            <button
+              type="submit"
+              form={FORM_ID}
+              disabled={busy || (pendingCount === 0 && !feedback.trim())}
+            >
+              {busy ? "Analyst is thinking…" : pendingCount > 0 ? "Submit answers" : "Send feedback"}
+            </button>
             {v.can_submit && (
-              <button type="button" className="submit-plan" onClick={() => void submitPlan()} disabled={busy}>
+              <button type="button" className="secondary" onClick={() => void submitPlan()} disabled={busy}>
                 Submit for plan approval
               </button>
             )}
-          </div>
-
-          <div className="card">
-            <button
-              type="button"
-              className="secondary chat-toggle"
-              onClick={() => setShowChat((x) => !x)}
-            >
-              {showChat ? "Hide conversation" : "Show conversation with analyst"}
-            </button>
-            {showChat && (
-              <div className="chat-log compact">
-                {v.messages.map((m) => (
-                  <div key={m.id} className={`chat-bubble chat-${m.role}`}>
-                    <span className="chat-role">{m.role}</span>
-                    <p>{m.content}</p>
-                  </div>
-                ))}
-              </div>
+            {v.status === "open" && pendingCount > 0 && (
+              <button type="button" className="btn-ghost" onClick={() => void skipToPlan()} disabled={busy}>
+                Skip prompts → submit plan
+              </button>
             )}
           </div>
-        </div>
-      </div>
-
-      {v.plan_summary && (
-        <div className="card">
-          <h3>Implementation plan</h3>
-          <pre className="plan-preview">{v.plan_summary}</pre>
-        </div>
+          <p className="muted studio-footer-hint">
+            Conversation history opens from the toolbar — keeps this screen short.
+          </p>
+        </footer>
       )}
-    </>
+
+      {drawer === "history" && (
+        <>
+        <div className="studio-drawer-overlay" role="presentation" onClick={() => setDrawer(null)} />
+        <aside className="studio-drawer" aria-label="Conversation history">
+          <header className="studio-drawer-head">
+            <h3>Conversation</h3>
+            <button type="button" className="btn-ghost" onClick={() => setDrawer(null)}>
+              Close
+            </button>
+          </header>
+          <div className="studio-drawer-body chat-log">
+            {v.messages.length === 0 ? (
+              <p className="muted">No messages yet.</p>
+            ) : (
+              v.messages.map((m) => (
+                <div key={m.id} className={`chat-bubble chat-${m.role}`}>
+                  <span className="chat-role">{m.role}</span>
+                  <p>{m.content}</p>
+                </div>
+              ))
+            )}
+          </div>
+        </aside>
+        </>
+      )}
+    </div>
   );
 }

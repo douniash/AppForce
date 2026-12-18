@@ -8,6 +8,7 @@ from app.db import get_db
 from app.models.tables import Approval, AuditEvent, Project, RequirementMessage, RequirementVersion
 from app.schemas.approvals import ApprovalDecision, ApprovalOut
 from app.schemas.common import error_dict
+from app.services.requirements_helpers import load_version, refresh_plan_if_stale
 
 router = APIRouter(prefix="/approvals", tags=["approvals"])
 
@@ -23,12 +24,16 @@ def list_approvals(
         .order_by(Approval.created_at.desc())
     ).all()
     result: list[ApprovalOut] = []
+    stale_updated = False
     for row in rows:
         project = db.get(Project, row.project_id)
         summary = None
         if row.requirement_version_id:
-            version = db.get(RequirementVersion, row.requirement_version_id)
-            summary = version.plan_summary[:500] if version and version.plan_summary else None
+            version = load_version(db, row.requirement_version_id)
+            if version:
+                if row.type == "plan" and refresh_plan_if_stale(db, version):
+                    stale_updated = True
+                summary = version.plan_summary
         result.append(
             ApprovalOut(
                 id=row.id,
@@ -42,6 +47,8 @@ def list_approvals(
                 plan_summary=summary,
             )
         )
+    if stale_updated:
+        db.commit()
     return result
 
 
@@ -96,7 +103,11 @@ def decide_approval(
     db.commit()
 
     project = db.get(Project, approval.project_id)
-    summary = version.plan_summary if version else None
+    summary = None
+    if version and approval.requirement_version_id:
+        version = load_version(db, approval.requirement_version_id)
+        if version:
+            summary = version.plan_summary
     return ApprovalOut(
         id=approval.id,
         project_id=approval.project_id,
@@ -106,5 +117,5 @@ def decide_approval(
         notes=approval.notes,
         created_at=approval.created_at,
         project_name=project.name if project else None,
-        plan_summary=summary[:500] if summary else None,
+        plan_summary=summary,
     )

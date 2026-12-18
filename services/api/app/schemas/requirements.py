@@ -38,6 +38,19 @@ class RequirementItemOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class InvolvementProgressOut(BaseModel):
+    pending_count: int
+    completed_count: int
+    total_prompts: int
+    percent_complete: float
+    percent_remaining: float
+    rounds_submitted: int
+    current_step: int
+    current_focus: str | None
+    pending_labels: list[str]
+    requirements_captured: int
+
+
 class StructuredResponseIn(BaseModel):
     answers: dict[str, str | list[str]] = Field(default_factory=dict)
     feedback: str | None = Field(default=None, max_length=16000)
@@ -53,6 +66,7 @@ class RequirementVersionOut(BaseModel):
     items: list[RequirementItemOut]
     messages: list[RequirementMessageOut]
     pending_interactions: list[InteractionOut]
+    involvement_progress: InvolvementProgressOut
     can_submit: bool
     critical_open_count: int
     cost_estimate_eur: float | None = None

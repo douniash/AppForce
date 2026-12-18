@@ -16,8 +16,11 @@ const links: { href: string; label: string; badge?: boolean }[] = [
 export function Nav() {
   const pathname = usePathname();
   return (
-    <nav>
-      <h1>AppForge AI</h1>
+    <nav className="app-nav">
+      <h1>
+        <span className="brand-mark" aria-hidden />
+        AppForge AI
+      </h1>
       <ul>
         {links.map((link) => {
           const active =

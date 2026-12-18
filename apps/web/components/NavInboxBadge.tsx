@@ -11,10 +11,17 @@ type Inbox = {
 export function NavInboxBadge() {
   const [total, setTotal] = useState(0);
 
-  useEffect(() => {
+  const refresh = () => {
     void apiGet<Inbox>("/platform/inbox")
       .then((inbox) => setTotal(inbox.pending_answers_total + inbox.open_approvals_total))
       .catch(() => setTotal(0));
+  };
+
+  useEffect(() => {
+    refresh();
+    const onInbox = () => refresh();
+    window.addEventListener("inbox-changed", onInbox);
+    return () => window.removeEventListener("inbox-changed", onInbox);
   }, []);
 
   if (total <= 0) return null;

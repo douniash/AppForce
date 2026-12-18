@@ -61,7 +61,16 @@ export function ApprovalsClient() {
               <p>
                 <Link href={`/projects/${row.project_id}`}>Open project</Link>
               </p>
-              {row.plan_summary && <pre className="plan-preview">{row.plan_summary}</pre>}
+              {row.plan_summary ? (
+                <>
+                  <p className="muted approval-plan-hint">
+                    Full plan — scroll to see Product Owner decisions at the top.
+                  </p>
+                  <pre className="plan-preview plan-preview-tall">{row.plan_summary}</pre>
+                </>
+              ) : (
+                <p className="muted">No plan text on file.</p>
+              )}
               <div className="field">
                 <label htmlFor={`notes-${row.id}`}>Notes (optional, for reject)</label>
                 <textarea

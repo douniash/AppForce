@@ -4,9 +4,11 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
 from app.db import get_db
-from app.models.tables import AuditEvent, Project, ProjectProfile, StackProfile, User
+from app.models.tables import AuditEvent, Project, ProjectProfile, StackProfile, UsageRecord, User
 from app.schemas.common import error_dict
+from app.schemas.cost import ProjectCostOut, UsageRecordOut
 from app.schemas.projects import BudgetPatch, ProjectCreate, ProjectOut, ProjectProfileOut
+from app.services.cost import project_cost_totals
 from app.services.inbox import involvement_counts_for_projects, open_approval_counts
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -17,6 +19,8 @@ def _project_to_out(
     *,
     open_approvals: int = 0,
     pending_involvement: int = 0,
+    cost_month_eur: float = 0.0,
+    cost_actual_eur: float = 0.0,
 ) -> ProjectOut:
     return ProjectOut(
         id=project.id,
@@ -33,7 +37,8 @@ def _project_to_out(
         running_agents=0,
         open_approvals=open_approvals,
         pending_involvement=pending_involvement,
-        cost_month_eur=0.0,
+        cost_month_eur=cost_month_eur,
+        cost_actual_eur=cost_actual_eur,
         created_at=project.created_at,
         updated_at=project.updated_at,
     )
@@ -54,6 +59,7 @@ def list_projects(db: Session = Depends(get_db)) -> list[ProjectOut]:
             p,
             open_approvals=approvals.get(p.id, 0),
             pending_involvement=involvement.get(p.id, 0),
+            **project_cost_totals(db, p.id),
         )
         for p in projects
     ]
@@ -112,10 +118,13 @@ def create_project(body: ProjectCreate, db: Session = Depends(get_db)) -> Projec
         select(Project).options(selectinload(Project.profiles)).where(Project.id == project.id)
     )
     assert project
+    costs = project_cost_totals(db, project.id)
     return _project_to_out(
         project,
         open_approvals=open_approval_counts(db).get(project.id, 0),
         pending_involvement=involvement_counts_for_projects(db, [project.id]).get(project.id, 0),
+        cost_month_eur=costs["cost_month_eur"],
+        cost_actual_eur=costs["cost_actual_eur"],
     )
 
 
@@ -126,10 +135,41 @@ def get_project(project_id: str, db: Session = Depends(get_db)) -> ProjectOut:
     )
     if not project:
         raise HTTPException(status_code=404, detail=error_dict("not_found", "Project not found"))
+    costs = project_cost_totals(db, project_id)
     return _project_to_out(
         project,
         open_approvals=open_approval_counts(db).get(project.id, 0),
         pending_involvement=involvement_counts_for_projects(db, [project.id]).get(project.id, 0),
+        cost_month_eur=costs["cost_month_eur"],
+        cost_actual_eur=costs["cost_actual_eur"],
+    )
+
+
+@router.get("/{project_id}/cost", response_model=ProjectCostOut)
+def get_project_cost(project_id: str, db: Session = Depends(get_db)) -> ProjectCostOut:
+    project = db.get(Project, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail=error_dict("not_found", "Project not found"))
+    totals = project_cost_totals(db, project_id)
+    budget = float(project.budget_eur)
+    actual_month = totals["cost_month_eur"]
+    remaining = max(0.0, budget - actual_month)
+    percent = round((actual_month / budget) * 100, 1) if budget > 0 else 0.0
+    recent_rows = db.scalars(
+        select(UsageRecord)
+        .where(UsageRecord.project_id == project_id)
+        .order_by(UsageRecord.created_at.desc())
+        .limit(15)
+    ).all()
+    return ProjectCostOut(
+        project_id=project_id,
+        budget_eur=budget,
+        actual_eur=totals["cost_actual_eur"],
+        actual_month_eur=actual_month,
+        remaining_eur=remaining,
+        percent_of_budget=percent,
+        estimated_usd_month=round(actual_month / settings.usd_to_eur, 4),
+        recent=[UsageRecordOut.model_validate(r) for r in recent_rows],
     )
 
 
@@ -143,10 +183,13 @@ def archive_project(project_id: str, db: Session = Depends(get_db)) -> ProjectOu
     project.status = "archived"
     db.commit()
     db.refresh(project)
+    costs = project_cost_totals(db, project.id)
     return _project_to_out(
         project,
         open_approvals=open_approval_counts(db).get(project.id, 0),
         pending_involvement=involvement_counts_for_projects(db, [project.id]).get(project.id, 0),
+        cost_month_eur=costs["cost_month_eur"],
+        cost_actual_eur=costs["cost_actual_eur"],
     )
 
 
@@ -162,8 +205,11 @@ def patch_budget(
     project.budget_eur = body.budget_eur
     db.commit()
     db.refresh(project)
+    costs = project_cost_totals(db, project.id)
     return _project_to_out(
         project,
         open_approvals=open_approval_counts(db).get(project.id, 0),
         pending_involvement=involvement_counts_for_projects(db, [project.id]).get(project.id, 0),
+        cost_month_eur=costs["cost_month_eur"],
+        cost_actual_eur=costs["cost_actual_eur"],
     )

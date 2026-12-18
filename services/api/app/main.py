@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 
 from sqlalchemy import text
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -56,6 +56,16 @@ app.include_router(inbox.router)
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(_request: Request, exc: HTTPException):
+    if isinstance(exc.detail, dict) and "error" in exc.detail:
+        return JSONResponse(status_code=exc.status_code, content=exc.detail)
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=error_dict("http_error", str(exc.detail)),
+    )
 
 
 @app.exception_handler(RequestValidationError)

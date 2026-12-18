@@ -5,7 +5,14 @@ function apiUnreachableMessage(cause: unknown): string {
   return `Cannot reach API at ${API_URL} (${detail}). Start services\\api\\run-api.bat and restart npm run dev.`;
 }
 
-export type ApiError = { error: { code: string; message: string } };
+export type ApiError = {
+  error?: { code: string; message: string };
+  detail?: { error?: { code: string; message: string } };
+};
+
+function apiErrorMessage(body: ApiError | null, fallback: string): string {
+  return body?.error?.message ?? body?.detail?.error?.message ?? fallback;
+}
 
 export async function apiGet<T>(path: string): Promise<T> {
   let res: Response;
@@ -16,7 +23,7 @@ export async function apiGet<T>(path: string): Promise<T> {
   }
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as ApiError | null;
-    throw new Error(body?.error?.message ?? res.statusText);
+    throw new Error(apiErrorMessage(body, res.statusText));
   }
   return res.json() as Promise<T>;
 }
@@ -34,7 +41,7 @@ export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
   }
   if (!res.ok) {
     const err = (await res.json().catch(() => null)) as ApiError | null;
-    throw new Error(err?.error?.message ?? res.statusText);
+    throw new Error(apiErrorMessage(err, res.statusText));
   }
   return res.json() as Promise<T>;
 }
@@ -52,7 +59,7 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
   }
   if (!res.ok) {
     const err = (await res.json().catch(() => null)) as ApiError | null;
-    throw new Error(err?.error?.message ?? res.statusText);
+    throw new Error(apiErrorMessage(err, res.statusText));
   }
   return res.json() as Promise<T>;
 }
@@ -70,7 +77,7 @@ export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
   }
   if (!res.ok) {
     const err = (await res.json().catch(() => null)) as ApiError | null;
-    throw new Error(err?.error?.message ?? res.statusText);
+    throw new Error(apiErrorMessage(err, res.statusText));
   }
   return res.json() as Promise<T>;
 }

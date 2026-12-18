@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { apiGet } from "@/lib/api";
+import { formatCostDual } from "@/lib/format-cost";
 
 type Project = {
   id: string;
@@ -10,6 +11,7 @@ type Project = {
   open_approvals: number;
   pending_involvement: number;
   cost_month_eur: number;
+  cost_actual_eur: number;
 };
 
 type PlatformStatus = {
@@ -109,7 +111,7 @@ export default async function DashboardPage() {
         </div>
         <div className="card stat">
           <div className="label">AI cost (month)</div>
-          <div className="value">€{cost.toFixed(2)}</div>
+          <div className="value">{formatCostDual(cost)}</div>
         </div>
       </div>
       {status && (
@@ -164,7 +166,7 @@ export default async function DashboardPage() {
                         <span className="pill pill-warn">{flags.join(" · ")}</span>
                       )}
                     </td>
-                    <td>€{p.cost_month_eur.toFixed(2)}</td>
+                    <td>{formatCostDual(p.cost_month_eur)}</td>
                   </tr>
                 );
               })}

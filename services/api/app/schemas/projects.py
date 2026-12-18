@@ -42,6 +42,7 @@ class ProjectOut(BaseModel):
     open_approvals: int = 0
     pending_involvement: int = 0
     cost_month_eur: float = 0.0
+    cost_actual_eur: float = 0.0
     created_at: datetime
     updated_at: datetime
 

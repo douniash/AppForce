@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { RequirementsStudio } from "./requirements-studio";
 
 export default async function ProjectDetailPage({
@@ -8,12 +7,8 @@ export default async function ProjectDetailPage({
 }) {
   const { id } = await params;
   return (
-    <>
-      <p>
-        <Link href="/projects">← Projects</Link>
-      </p>
-      <h2>Requirements Studio</h2>
+    <div className="studio-page">
       <RequirementsStudio projectId={id} />
-    </>
+    </div>
   );
 }
