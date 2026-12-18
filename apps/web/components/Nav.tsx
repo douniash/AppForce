@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { NavInboxBadge } from "./NavInboxBadge";
 
-const links = [
-  { href: "/", label: "Dashboard" },
+const links: { href: string; label: string; badge?: boolean }[] = [
+  { href: "/", label: "Dashboard", badge: true },
   { href: "/projects", label: "Projects" },
   { href: "/approvals", label: "Approvals" },
   { href: "/agents", label: "Agent Registry" },
@@ -25,6 +26,7 @@ export function Nav() {
             <li key={link.href}>
               <Link href={link.href} className={active ? "active" : undefined}>
                 {link.label}
+                {link.badge ? <NavInboxBadge /> : null}
               </Link>
             </li>
           );

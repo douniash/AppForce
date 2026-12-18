@@ -5,9 +5,15 @@ from sqlalchemy.orm import Session, selectinload
 from app.db import get_db
 from app.models.tables import Approval, Artifact, AuditEvent, Project, RequirementItem, RequirementMessage, RequirementVersion
 from app.schemas.common import error_dict
-from app.schemas.requirements import RequirementMessageIn, RequirementSessionOut, RequirementVersionOut
+from app.schemas.requirements import (
+    RequirementMessageIn,
+    RequirementSessionOut,
+    RequirementVersionOut,
+    StructuredResponseIn,
+)
 from app.services import analyst
 from app.services import gateway
+from app.services.interactions import apply_answers, format_user_turn, new_interaction_body
 from app.services.requirements_helpers import (
     build_plan_markdown,
     critical_open_count,
@@ -21,6 +27,76 @@ router = APIRouter(tags=["requirements"])
 
 def _version_out(db: Session, version: RequirementVersion) -> RequirementVersionOut:
     return RequirementVersionOut(**version_to_dict(db, version))
+
+
+def _persist_analyst_items(db: Session, version_id: str, parsed: dict) -> None:
+    order = next_sort_order(db, version_id)
+    for interaction in parsed.get("interactions", []):
+        if not isinstance(interaction, dict):
+            continue
+        label = str(interaction.get("label") or "Question")[:300]
+        db.add(
+            RequirementItem(
+                version_id=version_id,
+                type="interaction",
+                title=label,
+                body=new_interaction_body(interaction),
+                severity="critical" if interaction.get("required", True) else "info",
+                sort_order=order,
+            )
+        )
+        order += 1
+    for item in parsed.get("items", []):
+        if not isinstance(item, dict):
+            continue
+        db.add(
+            RequirementItem(
+                version_id=version_id,
+                type=str(item.get("type", "goal"))[:64],
+                title=str(item.get("title", "Untitled"))[:300],
+                body=str(item.get("body", "")),
+                severity=str(item.get("severity", "info"))[:16],
+                sort_order=order,
+            )
+        )
+        order += 1
+
+
+async def _run_analyst_and_save(
+    db: Session, version: RequirementVersion, user_content: str
+) -> RequirementVersionOut:
+    db.add(
+        RequirementMessage(
+            version_id=version.id, role="user", content=user_content
+        )
+    )
+    db.flush()
+
+    try:
+        parsed = await analyst.run_analyst_turn(db, version, user_content)
+    except gateway.GatewayError as exc:
+        raise HTTPException(
+            status_code=exc.status_code or 503,
+            detail=error_dict(exc.code, exc.message),
+        ) from exc
+    except (ValueError, Exception) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=error_dict("analyst_parse_error", str(exc)),
+        ) from exc
+
+    db.add(
+        RequirementMessage(
+            version_id=version.id,
+            role="assistant",
+            content=str(parsed.get("message", "")),
+        )
+    )
+    _persist_analyst_items(db, version.id, parsed)
+    db.commit()
+    refreshed = load_version(db, version.id)
+    assert refreshed
+    return _version_out(db, refreshed)
 
 
 @router.post("/projects/{project_id}/requirement-sessions", response_model=RequirementSessionOut)
@@ -105,54 +181,30 @@ async def post_message(
             detail=error_dict("version_locked", "Version is not open for edits"),
         )
 
-    db.add(
-        RequirementMessage(
-            version_id=version_id, role="user", content=body.content.strip()
-        )
-    )
-    db.flush()
+    return await _run_analyst_and_save(db, version, body.content.strip())
 
-    try:
-        parsed = await analyst.run_analyst_turn(db, version, body.content.strip())
-    except gateway.GatewayError as exc:
+
+@router.post("/requirement-versions/{version_id}/responses", response_model=RequirementVersionOut)
+async def post_structured_responses(
+    version_id: str, body: StructuredResponseIn, db: Session = Depends(get_db)
+) -> RequirementVersionOut:
+    version = load_version(db, version_id)
+    if not version:
+        raise HTTPException(status_code=404, detail=error_dict("not_found", "Version not found"))
+    if version.status != "open":
         raise HTTPException(
-            status_code=exc.status_code or 503,
-            detail=error_dict(exc.code, exc.message),
-        ) from exc
-    except (ValueError, Exception) as exc:
+            status_code=409,
+            detail=error_dict("version_locked", "Version is not open for edits"),
+        )
+
+    answer_lines = apply_answers(db, version_id, body.answers)
+    user_content = format_user_turn(answer_lines=answer_lines, feedback=body.feedback)
+    if not user_content:
         raise HTTPException(
-            status_code=502,
-            detail=error_dict("analyst_parse_error", str(exc)),
-        ) from exc
-
-    db.add(
-        RequirementMessage(
-            version_id=version_id,
-            role="assistant",
-            content=str(parsed.get("message", "")),
+            status_code=422,
+            detail=error_dict("empty_response", "Provide answers and/or feedback"),
         )
-    )
-
-    order = next_sort_order(db, version_id)
-    for item in parsed.get("items", []):
-        if not isinstance(item, dict):
-            continue
-        db.add(
-            RequirementItem(
-                version_id=version_id,
-                type=str(item.get("type", "goal"))[:64],
-                title=str(item.get("title", "Untitled"))[:300],
-                body=str(item.get("body", "")),
-                severity=str(item.get("severity", "info"))[:16],
-                sort_order=order,
-            )
-        )
-        order += 1
-
-    db.commit()
-    refreshed = load_version(db, version_id)
-    assert refreshed
-    return _version_out(db, refreshed)
+    return await _run_analyst_and_save(db, version, user_content)
 
 
 @router.post("/requirement-versions/{version_id}/submit", response_model=RequirementVersionOut)
@@ -172,7 +224,8 @@ def submit_version(version_id: str, db: Session = Depends(get_db)) -> Requiremen
                 f"{critical} critical open question(s) must be resolved before submit",
             ),
         )
-    if not version.items:
+    req_items = [i for i in version.items if i.type not in ("interaction",)]
+    if not req_items:
         raise HTTPException(
             status_code=422,
             detail=error_dict("no_items", "Add requirements before submit"),

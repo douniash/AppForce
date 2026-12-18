@@ -2,21 +2,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.tables import Project, RequirementItem, RequirementMessage, RequirementVersion
+from app.services.interactions import blocking_involvement_count, pending_interactions
 
 
 def critical_open_count(db: Session, version_id: str) -> int:
-    return (
-        db.scalar(
-            select(func.count())
-            .select_from(RequirementItem)
-            .where(
-                RequirementItem.version_id == version_id,
-                RequirementItem.type == "open_question",
-                RequirementItem.severity == "critical",
-            )
-        )
-        or 0
-    )
+    return blocking_involvement_count(db, version_id)
 
 
 def next_sort_order(db: Session, version_id: str) -> int:
@@ -40,10 +30,15 @@ def load_version(db: Session, version_id: str) -> RequirementVersion | None:
     )
 
 
+def _requirement_item_count(items: list[RequirementItem]) -> int:
+    return sum(1 for i in items if i.type not in ("interaction",))
+
+
 def version_to_dict(db: Session, version: RequirementVersion) -> dict:
     critical = critical_open_count(db, version.id)
     items = sorted(version.items, key=lambda i: (i.sort_order, i.title))
     messages = sorted(version.messages, key=lambda m: m.created_at)
+    req_count = _requirement_item_count(items)
     return {
         "id": version.id,
         "project_id": version.project_id,
@@ -53,7 +48,8 @@ def version_to_dict(db: Session, version: RequirementVersion) -> dict:
         "approved_at": version.approved_at,
         "items": items,
         "messages": messages,
-        "can_submit": version.status == "open" and critical == 0 and len(items) > 0,
+        "pending_interactions": pending_interactions(db, version.id),
+        "can_submit": version.status == "open" and critical == 0 and req_count > 0,
         "critical_open_count": critical,
         "cost_estimate_eur": None,
     }

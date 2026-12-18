@@ -12,7 +12,16 @@ from app.services import gateway
 ANALYST_JSON_INSTRUCTION = """
 Respond with a single JSON object only (no markdown fences), shaped like:
 {
-  "message": "your next interview question or summary for the user",
+  "message": "short friendly summary (shown in conversation)",
+  "interactions": [
+    {
+      "key": "stable_snake_case_id",
+      "label": "Question shown to the Product Owner",
+      "input_type": "text|textarea|single_choice|multi_choice",
+      "options": ["only for choice types"],
+      "required": true
+    }
+  ],
   "items": [
     {"type": "goal|audience|role|story|acceptance_criterion|constraint|integration|data_entity|open_question",
      "title": "short title",
@@ -20,7 +29,8 @@ Respond with a single JSON object only (no markdown fences), shaped like:
      "severity": "info|critical"}
   ]
 }
-Use type open_question with severity critical when you need a blocking answer.
+Prefer "interactions" for anything that needs Product Owner input (checkboxes, radios, short text).
+Use open_question+critical only if a free-form blocker remains. Max 5 interactions per turn.
 Add or refine items as requirements become clear. Write all text in English.
 """
 
@@ -38,6 +48,7 @@ def _parse_analyst_response(raw: str) -> dict:
     if not isinstance(data, dict) or "message" not in data:
         raise ValueError("Invalid analyst JSON shape")
     data.setdefault("items", [])
+    data.setdefault("interactions", [])
     return data
 
 

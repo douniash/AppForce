@@ -16,6 +16,17 @@ class RequirementMessageOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class InteractionOut(BaseModel):
+    id: str
+    key: str
+    label: str
+    input_type: str
+    options: list[str]
+    required: bool
+    answer: str | list[str] | None = None
+    pending: bool
+
+
 class RequirementItemOut(BaseModel):
     id: str
     type: str
@@ -27,6 +38,11 @@ class RequirementItemOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class StructuredResponseIn(BaseModel):
+    answers: dict[str, str | list[str]] = Field(default_factory=dict)
+    feedback: str | None = Field(default=None, max_length=16000)
+
+
 class RequirementVersionOut(BaseModel):
     id: str
     project_id: str
@@ -36,6 +52,7 @@ class RequirementVersionOut(BaseModel):
     approved_at: datetime | None
     items: list[RequirementItemOut]
     messages: list[RequirementMessageOut]
+    pending_interactions: list[InteractionOut]
     can_submit: bool
     critical_open_count: int
     cost_estimate_eur: float | None = None

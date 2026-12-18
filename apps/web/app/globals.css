@@ -73,6 +73,24 @@ nav a.active {
   color: #fff;
 }
 
+nav a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.nav-badge {
+  min-width: 1.25rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  background: var(--warn);
+  color: #1a1206;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-align: center;
+}
+
 main {
   padding: 1.5rem 2rem;
   max-width: 1100px;
@@ -208,10 +226,145 @@ label {
   gap: 1rem;
 }
 
+.studio-layout {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+.studio-side {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
 @media (max-width: 900px) {
-  .studio-grid {
+  .studio-grid,
+  .studio-layout {
     grid-template-columns: 1fr;
   }
+}
+
+.project-hero h2 {
+  margin-bottom: 0.35rem;
+}
+
+.involvement-banner {
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  background: #3d3218;
+  color: var(--warn);
+}
+
+.involvement-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.involvement-header h3 {
+  margin: 0;
+}
+
+.involvement-form {
+  margin-top: 0.75rem;
+}
+
+.involvement-field {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  margin: 0 0 1rem;
+  background: #121a24;
+}
+
+.involvement-field legend {
+  padding: 0 0.35rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.feedback-field legend {
+  color: var(--accent);
+}
+
+.req-star {
+  color: var(--bad);
+}
+
+.choice-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.choice-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text);
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.choice-row input {
+  width: auto;
+  max-width: none;
+}
+
+.chat-toggle {
+  width: 100%;
+  margin-bottom: 0.5rem;
+}
+
+.chat-log.compact {
+  max-height: 240px;
+}
+
+button.submit-plan {
+  margin-top: 0.75rem;
+  width: 100%;
+}
+
+.alert-banner {
+  background: #3d3218;
+  border: 1px solid #6b5520;
+  border-radius: 10px;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1rem;
+  color: #ffe8c2;
+}
+
+.alert-banner strong {
+  display: block;
+  margin-bottom: 0.5rem;
+  color: var(--warn);
+}
+
+.alert-list {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.alert-list li {
+  margin-bottom: 0.35rem;
+}
+
+.card.stat-alert {
+  border-color: #6b5520;
+  box-shadow: 0 0 0 1px #3d321833 inset;
+}
+
+.card.stat-alert .value {
+  color: var(--warn);
+}
+
+tr.row-attention td {
+  background: #1a1810;
 }
 
 .chat-log {

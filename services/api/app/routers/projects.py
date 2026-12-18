@@ -7,11 +7,17 @@ from app.db import get_db
 from app.models.tables import AuditEvent, Project, ProjectProfile, StackProfile, User
 from app.schemas.common import error_dict
 from app.schemas.projects import BudgetPatch, ProjectCreate, ProjectOut, ProjectProfileOut
+from app.services.inbox import involvement_counts_for_projects, open_approval_counts
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-def _project_to_out(project: Project) -> ProjectOut:
+def _project_to_out(
+    project: Project,
+    *,
+    open_approvals: int = 0,
+    pending_involvement: int = 0,
+) -> ProjectOut:
     return ProjectOut(
         id=project.id,
         name=project.name,
@@ -25,7 +31,8 @@ def _project_to_out(project: Project) -> ProjectOut:
         ],
         progress_percent=0.0,
         running_agents=0,
-        open_approvals=0,
+        open_approvals=open_approvals,
+        pending_involvement=pending_involvement,
         cost_month_eur=0.0,
         created_at=project.created_at,
         updated_at=project.updated_at,
@@ -39,7 +46,17 @@ def list_projects(db: Session = Depends(get_db)) -> list[ProjectOut]:
         .options(selectinload(Project.profiles))
         .order_by(Project.created_at.desc())
     ).all()
-    return [_project_to_out(p) for p in projects]
+    ids = [p.id for p in projects]
+    approvals = open_approval_counts(db)
+    involvement = involvement_counts_for_projects(db, ids)
+    return [
+        _project_to_out(
+            p,
+            open_approvals=approvals.get(p.id, 0),
+            pending_involvement=involvement.get(p.id, 0),
+        )
+        for p in projects
+    ]
 
 
 @router.post("", response_model=ProjectOut, status_code=201)
@@ -95,7 +112,11 @@ def create_project(body: ProjectCreate, db: Session = Depends(get_db)) -> Projec
         select(Project).options(selectinload(Project.profiles)).where(Project.id == project.id)
     )
     assert project
-    return _project_to_out(project)
+    return _project_to_out(
+        project,
+        open_approvals=open_approval_counts(db).get(project.id, 0),
+        pending_involvement=involvement_counts_for_projects(db, [project.id]).get(project.id, 0),
+    )
 
 
 @router.get("/{project_id}", response_model=ProjectOut)
@@ -105,7 +126,11 @@ def get_project(project_id: str, db: Session = Depends(get_db)) -> ProjectOut:
     )
     if not project:
         raise HTTPException(status_code=404, detail=error_dict("not_found", "Project not found"))
-    return _project_to_out(project)
+    return _project_to_out(
+        project,
+        open_approvals=open_approval_counts(db).get(project.id, 0),
+        pending_involvement=involvement_counts_for_projects(db, [project.id]).get(project.id, 0),
+    )
 
 
 @router.post("/{project_id}/archive", response_model=ProjectOut)
@@ -118,7 +143,11 @@ def archive_project(project_id: str, db: Session = Depends(get_db)) -> ProjectOu
     project.status = "archived"
     db.commit()
     db.refresh(project)
-    return _project_to_out(project)
+    return _project_to_out(
+        project,
+        open_approvals=open_approval_counts(db).get(project.id, 0),
+        pending_involvement=involvement_counts_for_projects(db, [project.id]).get(project.id, 0),
+    )
 
 
 @router.patch("/{project_id}/budget", response_model=ProjectOut)
@@ -133,4 +162,8 @@ def patch_budget(
     project.budget_eur = body.budget_eur
     db.commit()
     db.refresh(project)
-    return _project_to_out(project)
+    return _project_to_out(
+        project,
+        open_approvals=open_approval_counts(db).get(project.id, 0),
+        pending_involvement=involvement_counts_for_projects(db, [project.id]).get(project.id, 0),
+    )

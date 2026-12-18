@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiGet, apiPost } from "@/lib/api";
+import { InvolvementForm, type Interaction } from "./involvement-form";
 
 type Message = { id: string; role: string; content: string; created_at: string };
 type Item = {
@@ -21,6 +22,7 @@ type Version = {
   plan_summary: string | null;
   items: Item[];
   messages: Message[];
+  pending_interactions: Interaction[];
   can_submit: boolean;
   critical_open_count: number;
 };
@@ -42,9 +44,11 @@ type Project = {
 export function RequirementsStudio({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<Project | null>(null);
   const [session, setSession] = useState<Session | null>(null);
-  const [draft, setDraft] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showChat, setShowChat] = useState(false);
 
   const refresh = useCallback(async () => {
     const p = await apiGet<Project>(`/projects/${projectId}`);
@@ -59,22 +63,38 @@ export function RequirementsStudio({ projectId }: { projectId: string }) {
     );
   }, [refresh]);
 
-  async function sendMessage(e: React.FormEvent) {
-    e.preventDefault();
-    if (!session || !draft.trim()) return;
+  const v = session?.version;
+  const openQuestions = useMemo(() => {
+    if (!v) return [];
+    return v.items
+      .filter((i) => i.type === "open_question" && i.severity === "critical")
+      .map((i) => ({ id: i.id, title: i.title, body: i.body }));
+  }, [v]);
+
+  const capturedItems = useMemo(() => {
+    if (!v) return [];
+    return v.items.filter((i) => i.type !== "interaction");
+  }, [v]);
+
+  async function submitInvolvement() {
+    if (!session || !v) return;
     setBusy(true);
     setError(null);
     try {
-      const version = await apiPost<Version>(
-        `/requirement-versions/${session.version.id}/messages`,
-        { content: draft.trim() },
-      );
-      setSession({
-        ...session,
-        project_status: session.project_status,
-        version,
+      const payload: Record<string, string | string[]> = { ...answers };
+      for (const q of openQuestions) {
+        const key = `oq:${q.id}`;
+        if (payload[key] && typeof payload[key] === "string") {
+          payload[q.id] = payload[key];
+          delete payload[key];
+        }
+      }
+      await apiPost<Version>(`/requirement-versions/${v.id}/responses`, {
+        answers: payload,
+        feedback: feedback.trim() || null,
       });
-      setDraft("");
+      setFeedback("");
+      setAnswers({});
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Send failed");
@@ -84,11 +104,11 @@ export function RequirementsStudio({ projectId }: { projectId: string }) {
   }
 
   async function submitPlan() {
-    if (!session) return;
+    if (!session || !v) return;
     setBusy(true);
     setError(null);
     try {
-      await apiPost<Version>(`/requirement-versions/${session.version.id}/submit`);
+      await apiPost<Version>(`/requirement-versions/${v.id}/submit`);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Submit failed");
@@ -97,82 +117,89 @@ export function RequirementsStudio({ projectId }: { projectId: string }) {
     }
   }
 
-  if (!project || !session) {
+  if (!project || !session || !v) {
     return <p className="muted">{error ? <span className="error">{error}</span> : "Loading…"}</p>;
   }
 
-  const v = session.version;
   const locked = v.status !== "open";
+  const interactions = v.pending_interactions ?? [];
 
   return (
     <>
-      <div className="card">
+      <div className="card project-hero">
         <h2>{project.name}</h2>
         <p className="muted">
-          Status: <span className="pill">{session.project_status}</span> · Requirements v
-          {v.number} · <span className="pill">{v.status}</span>
+          Status <span className="pill">{session.project_status}</span> · Requirements v{v.number}{" "}
+          · <span className="pill">{v.status}</span>
         </p>
         {v.critical_open_count > 0 && (
-          <p className="error">
-            {v.critical_open_count} critical open question(s) — answer before submit.
+          <p className="involvement-banner">
+            {v.critical_open_count} item(s) need your input before you can submit the plan.
           </p>
         )}
       </div>
 
-      <div className="studio-grid">
-        <div className="card">
-          <h3>Interview</h3>
-          <div className="chat-log">
-            {v.messages.map((m) => (
-              <div key={m.id} className={`chat-bubble chat-${m.role}`}>
-                <span className="chat-role">{m.role}</span>
-                <p>{m.content}</p>
-              </div>
-            ))}
-          </div>
-          {!locked ? (
-            <form onSubmit={sendMessage}>
-              <textarea
-                className="chat-input"
-                rows={3}
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                placeholder="Answer the analyst or add detail…"
-                disabled={busy}
-              />
-              <button type="submit" disabled={busy || !draft.trim()}>
-                {busy ? "Thinking…" : "Send"}
-              </button>
-            </form>
-          ) : (
-            <p className="muted">Version is locked while awaiting or after approval.</p>
-          )}
+      <div className="studio-layout">
+        <div className="card involvement-card">
+          <InvolvementForm
+            interactions={interactions}
+            openQuestions={openQuestions}
+            feedback={feedback}
+            onFeedbackChange={setFeedback}
+            answers={answers}
+            onAnswersChange={setAnswers}
+            disabled={locked}
+            busy={busy}
+            onSubmit={() => void submitInvolvement()}
+          />
           {error && <p className="error">{error}</p>}
         </div>
 
-        <div className="card">
-          <h3>Requirement items</h3>
-          {v.items.length === 0 ? (
-            <p className="muted">Items appear as the analyst captures them.</p>
-          ) : (
-            <ul className="req-list">
-              {v.items.map((item) => (
-                <li key={item.id}>
-                  <span className="pill">{item.type}</span>
-                  {item.severity === "critical" && (
-                    <span className="pill pill-warn">critical</span>
-                  )}
-                  <strong>{item.title}</strong>
-                  <p className="muted">{item.body}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-          {v.can_submit && (
-            <button type="button" onClick={() => void submitPlan()} disabled={busy}>
-              Submit for plan approval
+        <div className="studio-side">
+          <div className="card">
+            <h3>Captured requirements</h3>
+            {capturedItems.length === 0 ? (
+              <p className="muted">Goals and details appear here as you answer.</p>
+            ) : (
+              <ul className="req-list">
+                {capturedItems.map((item) => (
+                  <li key={item.id}>
+                    <span className="pill">{item.type}</span>
+                    {item.severity === "critical" && item.type === "open_question" && (
+                      <span className="pill pill-warn">needs answer</span>
+                    )}
+                    <strong>{item.title}</strong>
+                    <p className="muted">{item.body}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {v.can_submit && (
+              <button type="button" className="submit-plan" onClick={() => void submitPlan()} disabled={busy}>
+                Submit for plan approval
+              </button>
+            )}
+          </div>
+
+          <div className="card">
+            <button
+              type="button"
+              className="secondary chat-toggle"
+              onClick={() => setShowChat((x) => !x)}
+            >
+              {showChat ? "Hide conversation" : "Show conversation with analyst"}
             </button>
-          )}
+            {showChat && (
+              <div className="chat-log compact">
+                {v.messages.map((m) => (
+                  <div key={m.id} className={`chat-bubble chat-${m.role}`}>
+                    <span className="chat-role">{m.role}</span>
+                    <p>{m.content}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
