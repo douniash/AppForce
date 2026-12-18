@@ -8,7 +8,7 @@ from app.db import get_db
 from app.models.tables import Approval, Artifact, AuditEvent, Project, RequirementMessage, RequirementVersion
 from app.schemas.approvals import ApprovalDecision, ApprovalOut
 from app.schemas.common import error_dict
-from app.services.factory import reject_architecture_gate, resume_after_gate
+from app.services.factory import reject_architecture_gate, reject_review_gate, resume_after_gate
 from app.services.requirements_helpers import load_version, refresh_plan_if_stale
 
 router = APIRouter(prefix="/approvals", tags=["approvals"])
@@ -19,11 +19,14 @@ def list_approvals(
     status: str = Query(default="open"),
     db: Session = Depends(get_db),
 ) -> list[ApprovalOut]:
-    rows = db.scalars(
-        select(Approval)
-        .where(Approval.status == status)
-        .order_by(Approval.created_at.desc())
-    ).all()
+    query = select(Approval)
+    if status == "decided":
+        query = query.where(Approval.status.in_(("approved", "rejected"))).order_by(
+            Approval.decided_at.desc(), Approval.created_at.desc()
+        )
+    else:
+        query = query.where(Approval.status == status).order_by(Approval.created_at.desc())
+    rows = db.scalars(query).all()
     result: list[ApprovalOut] = []
     stale_updated = False
     for row in rows:
@@ -42,6 +45,16 @@ def list_approvals(
                 summary = "\n\n".join(f"# {item.title}\n\n{item.body}" for item in artifacts)
             elif row.notes:
                 summary = row.notes
+        elif row.type == "merge" and row.task_id:
+            review = db.scalar(
+                select(Artifact)
+                .where(Artifact.task_id == row.task_id, Artifact.type == "review")
+                .order_by(Artifact.created_at.desc())
+            )
+            if review:
+                summary = f"# {review.title}\n\n{review.body}"
+            elif row.notes:
+                summary = row.notes
         elif row.requirement_version_id:
             version = load_version(db, row.requirement_version_id)
             if version:
@@ -57,6 +70,7 @@ def list_approvals(
                 status=row.status,
                 notes=row.notes,
                 created_at=row.created_at,
+                decided_at=row.decided_at,
                 project_name=project.name if project else None,
                 plan_summary=summary,
             )
@@ -91,6 +105,12 @@ def decide_approval(
             resume_after_gate(db, approval.task_id)
         else:
             reject_architecture_gate(db, approval.task_id, body.notes)
+
+    if approval.type == "merge" and approval.task_id:
+        if body.decision == "approved":
+            resume_after_gate(db, approval.task_id)
+        else:
+            reject_review_gate(db, approval.task_id, body.notes)
 
     if approval.type == "plan" and version and project:
         if body.decision == "approved":
@@ -136,6 +156,7 @@ def decide_approval(
         status=approval.status,
         notes=approval.notes,
         created_at=approval.created_at,
+        decided_at=approval.decided_at,
         project_name=project.name if project else None,
         plan_summary=summary,
     )

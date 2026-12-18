@@ -11,6 +11,7 @@ class ApprovalOut(BaseModel):
     status: str
     notes: str | None
     created_at: datetime
+    decided_at: datetime | None = None
     project_name: str | None = None
     plan_summary: str | None = None
 

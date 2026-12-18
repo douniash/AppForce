@@ -4,7 +4,10 @@ export default function ApprovalsPage() {
   return (
     <>
       <h2>Approvals</h2>
-      <p className="muted">Review and approve implementation plans before P3 execution.</p>
+      <p className="muted">
+        Review open plans and API contracts. Past approve and reject decisions are on the History
+        tab.
+      </p>
       <ApprovalsClient />
     </>
   );

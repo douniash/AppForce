@@ -1132,6 +1132,20 @@ tr.row-attention td {
   overflow: auto;
 }
 
+.approval-tab-panel {
+  margin-top: 1rem;
+}
+
+.approval-history-body {
+  margin-top: 0.35rem;
+}
+
+.approval-history-body summary {
+  cursor: pointer;
+  color: var(--accent);
+  margin-bottom: 0.5rem;
+}
+
 .events-lead {
   margin-top: -0.25rem;
   margin-bottom: 1rem;
