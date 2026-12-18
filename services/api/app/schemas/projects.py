@@ -1,0 +1,51 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+ProjectCategory = Literal[
+    "new_application",
+    "maintenance",
+    "enhancement",
+    "migration",
+    "assessment",
+    "security_optimization",
+]
+
+ProjectAutonomy = Literal["manual", "semi_autonomous", "autonomous"]
+
+
+class ProjectCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    category: ProjectCategory = "new_application"
+    profiles: list[str] = Field(min_length=1)
+    budget_eur: float = Field(default=50.0, gt=0, le=10000)
+    autonomy: ProjectAutonomy = "semi_autonomous"
+
+
+class ProjectProfileOut(BaseModel):
+    profile_key: str
+    target: str | None = None
+
+
+class ProjectOut(BaseModel):
+    id: str
+    name: str
+    category: str
+    status: str
+    autonomy: str
+    budget_eur: float
+    currency: str
+    profiles: list[ProjectProfileOut]
+    progress_percent: float = 0.0
+    running_agents: int = 0
+    open_approvals: int = 0
+    cost_month_eur: float = 0.0
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class BudgetPatch(BaseModel):
+    budget_eur: float = Field(gt=0, le=10000)

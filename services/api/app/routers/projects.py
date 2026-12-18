@@ -1,0 +1,136 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.config import settings
+from app.db import get_db
+from app.models.tables import AuditEvent, Project, ProjectProfile, StackProfile, User
+from app.schemas.common import error_dict
+from app.schemas.projects import BudgetPatch, ProjectCreate, ProjectOut, ProjectProfileOut
+
+router = APIRouter(prefix="/projects", tags=["projects"])
+
+
+def _project_to_out(project: Project) -> ProjectOut:
+    return ProjectOut(
+        id=project.id,
+        name=project.name,
+        category=project.category,
+        status=project.status,
+        autonomy=project.autonomy,
+        budget_eur=float(project.budget_eur),
+        currency=project.currency,
+        profiles=[
+            ProjectProfileOut(profile_key=p.profile_key, target=p.target) for p in project.profiles
+        ],
+        progress_percent=0.0,
+        running_agents=0,
+        open_approvals=0,
+        cost_month_eur=0.0,
+        created_at=project.created_at,
+        updated_at=project.updated_at,
+    )
+
+
+@router.get("", response_model=list[ProjectOut])
+def list_projects(db: Session = Depends(get_db)) -> list[ProjectOut]:
+    projects = db.scalars(
+        select(Project)
+        .options(selectinload(Project.profiles))
+        .order_by(Project.created_at.desc())
+    ).all()
+    return [_project_to_out(p) for p in projects]
+
+
+@router.post("", response_model=ProjectOut, status_code=201)
+def create_project(body: ProjectCreate, db: Session = Depends(get_db)) -> ProjectOut:
+    owner = db.scalar(select(User).where(User.email == settings.owner_email))
+    if not owner:
+        raise HTTPException(status_code=503, detail=error_dict("not_ready", "Owner user not seeded"))
+
+    for profile_key in body.profiles:
+        stack = db.get(StackProfile, profile_key)
+        if not stack:
+            raise HTTPException(
+                status_code=422,
+                detail=error_dict("unknown_profile", f"Unknown profile: {profile_key}"),
+            )
+        if stack.status == "deferred":
+            raise HTTPException(
+                status_code=422,
+                detail=error_dict(
+                    "deferred_profile",
+                    f"Profile {profile_key} is not available in this phase",
+                ),
+            )
+
+    project = Project(
+        owner_id=owner.id,
+        name=body.name,
+        category=body.category,
+        status="draft",
+        autonomy=body.autonomy,
+        budget_eur=body.budget_eur,
+    )
+    db.add(project)
+    db.flush()
+
+    for profile_key in body.profiles:
+        db.add(ProjectProfile(project_id=project.id, profile_key=profile_key))
+
+    db.add(
+        AuditEvent(
+            project_id=project.id,
+            actor_type="user",
+            actor_id=owner.id,
+            action="project.created",
+            entity_type="project",
+            entity_id=project.id,
+            payload_redacted={"name": body.name, "profiles": body.profiles},
+        )
+    )
+    db.commit()
+    db.refresh(project)
+    project = db.scalar(
+        select(Project).options(selectinload(Project.profiles)).where(Project.id == project.id)
+    )
+    assert project
+    return _project_to_out(project)
+
+
+@router.get("/{project_id}", response_model=ProjectOut)
+def get_project(project_id: str, db: Session = Depends(get_db)) -> ProjectOut:
+    project = db.scalar(
+        select(Project).options(selectinload(Project.profiles)).where(Project.id == project_id)
+    )
+    if not project:
+        raise HTTPException(status_code=404, detail=error_dict("not_found", "Project not found"))
+    return _project_to_out(project)
+
+
+@router.post("/{project_id}/archive", response_model=ProjectOut)
+def archive_project(project_id: str, db: Session = Depends(get_db)) -> ProjectOut:
+    project = db.scalar(
+        select(Project).options(selectinload(Project.profiles)).where(Project.id == project_id)
+    )
+    if not project:
+        raise HTTPException(status_code=404, detail=error_dict("not_found", "Project not found"))
+    project.status = "archived"
+    db.commit()
+    db.refresh(project)
+    return _project_to_out(project)
+
+
+@router.patch("/{project_id}/budget", response_model=ProjectOut)
+def patch_budget(
+    project_id: str, body: BudgetPatch, db: Session = Depends(get_db)
+) -> ProjectOut:
+    project = db.scalar(
+        select(Project).options(selectinload(Project.profiles)).where(Project.id == project_id)
+    )
+    if not project:
+        raise HTTPException(status_code=404, detail=error_dict("not_found", "Project not found"))
+    project.budget_eur = body.budget_eur
+    db.commit()
+    db.refresh(project)
+    return _project_to_out(project)
