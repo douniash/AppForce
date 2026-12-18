@@ -1,25 +1,11 @@
 import shutil
 import subprocess
 
+from app.services.docker_status import docker_available
+
 
 def docker_reachable() -> tuple[bool, str]:
-    docker = shutil.which("docker")
-    if not docker:
-        return False, "Docker CLI not installed"
-    try:
-        result = subprocess.run(
-            [docker, "info"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return False, "Docker timed out"
-    if result.returncode != 0:
-        hint = (result.stderr or result.stdout or "").strip().split("\n")[0]
-        return False, hint or "Docker daemon not running"
-    return True, "Docker is reachable"
+    return docker_available()
 
 
 def github_cli_configured() -> tuple[bool, str]:

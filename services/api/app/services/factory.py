@@ -1,0 +1,441 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.models.tables import (
+    Artifact,
+    AuditEvent,
+    Job,
+    Project,
+    RequirementVersion,
+    Task,
+    TaskDependency,
+    WorkflowRun,
+    WorkflowTemplate,
+)
+from app.services.docker_status import docker_available
+from app.services.factory_templates import NEW_WEB_API_TEMPLATE
+from app.services.sandbox import SandboxResult, prepare_workspace, run_commands
+
+ACTIVE_RUN_STATUSES = ("pending", "running", "paused", "blocked")
+TERMINAL_TASK_STATUSES = ("passed", "cancelled")
+SANDBOX_AGENT_KEYS = frozenset({"developer", "mobile_developer", "qa"})
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def run_progress(tasks: list[Task]) -> float:
+    if not tasks:
+        return 0.0
+    passed = sum(1 for t in tasks if t.status == "passed")
+    total = len(tasks)
+    return round(100.0 * passed / total, 1)
+
+
+def _task_map(tasks: list[Task]) -> dict[str, Task]:
+    return {t.key: t for t in tasks}
+
+
+def _deps_satisfied(task: Task, tasks_by_key: dict[str, Task], edges: dict[str, list[str]]) -> bool:
+    for dep_key in edges.get(task.key, []):
+        dep = tasks_by_key.get(dep_key)
+        if not dep or dep.status != "passed":
+            return False
+    return True
+
+
+def _dependency_edges(nodes: list[dict]) -> dict[str, list[str]]:
+    edges: dict[str, list[str]] = {}
+    for node in nodes:
+        edges[str(node["key"])] = list(node.get("depends_on") or [])
+    return edges
+
+
+def _load_run(db: Session, run_id: str) -> WorkflowRun | None:
+    return db.scalar(
+        select(WorkflowRun)
+        .options(
+            selectinload(WorkflowRun.tasks).selectinload(Task.depends_on),
+        )
+        .where(WorkflowRun.id == run_id)
+    )
+
+
+def _has_pending_job(db: Session, task_id: str, kind: str = "execute_task") -> bool:
+    existing = db.scalar(
+        select(func.count())
+        .select_from(Job)
+        .where(
+            Job.task_id == task_id,
+            Job.kind == kind,
+            Job.status.in_(("pending", "running")),
+        )
+    )
+    return bool(existing)
+
+
+def enqueue_execute_task(db: Session, task: Task, *, priority: int = 10) -> Job:
+    job = Job(
+        kind="execute_task",
+        payload={"task_id": task.id, "task_key": task.key},
+        status="pending",
+        priority=priority,
+        run_id=task.run_id,
+        task_id=task.id,
+        available_at=_utcnow(),
+    )
+    db.add(job)
+    return job
+
+
+def refresh_run_status(db: Session, run: WorkflowRun) -> None:
+    tasks = run.tasks
+    if any(t.status == "failed" for t in tasks):
+        run.status = "failed"
+        run.finished_at = run.finished_at or _utcnow()
+        return
+    if any(t.status == "blocked" for t in tasks):
+        run.status = "blocked"
+        return
+    if all(t.status in TERMINAL_TASK_STATUSES for t in tasks):
+        run.status = "succeeded"
+        run.finished_at = run.finished_at or _utcnow()
+        return
+    if any(t.status in ("running", "ready") for t in tasks):
+        run.status = "running"
+        run.started_at = run.started_at or _utcnow()
+        return
+    run.status = "pending"
+
+
+def promote_ready_tasks(db: Session, run_id: str) -> int:
+    run = _load_run(db, run_id)
+    if not run:
+        return 0
+    template = db.get(WorkflowTemplate, run.template_key)
+    nodes = (template.definition or {}).get("nodes") if template else []
+    edges = _dependency_edges(nodes if isinstance(nodes, list) else [])
+    tasks_by_key = _task_map(run.tasks)
+    promoted = 0
+    for task in sorted(run.tasks, key=lambda t: t.sort_order):
+        if task.status != "pending":
+            continue
+        if not _deps_satisfied(task, tasks_by_key, edges):
+            continue
+        task.status = "ready"
+        promoted += 1
+        if not _has_pending_job(db, task.id):
+            enqueue_execute_task(db, task)
+    refresh_run_status(db, run)
+    return promoted
+
+
+def start_run(db: Session, project_id: str, *, template_key: str = "new_web_api") -> WorkflowRun:
+    project = db.scalar(
+        select(Project)
+        .options(selectinload(Project.profiles))
+        .where(Project.id == project_id)
+    )
+    if not project:
+        raise ValueError("not_found")
+    if project.status not in ("planned", "building"):
+        raise ValueError("project_not_planned")
+    active = db.scalar(
+        select(WorkflowRun)
+        .where(WorkflowRun.project_id == project_id, WorkflowRun.status.in_(ACTIVE_RUN_STATUSES))
+        .limit(1)
+    )
+    if active:
+        raise ValueError("run_already_active")
+
+    template = db.get(WorkflowTemplate, template_key)
+    if not template:
+        raise ValueError("template_not_found")
+
+    version = db.scalar(
+        select(RequirementVersion)
+        .where(
+            RequirementVersion.project_id == project_id,
+            RequirementVersion.status == "approved",
+        )
+        .order_by(RequirementVersion.number.desc())
+        .limit(1)
+    )
+    if not version:
+        raise ValueError("no_approved_requirements")
+
+    profile_keys = {p.profile_key for p in project.profiles}
+    required_profiles = set(template.profile_keys or [])
+    if not required_profiles.issubset(profile_keys):
+        raise ValueError("missing_profiles")
+
+    nodes = template.definition.get("nodes", [])
+    if not isinstance(nodes, list) or not nodes:
+        raise ValueError("empty_template")
+
+    run = WorkflowRun(
+        project_id=project_id,
+        template_key=template_key,
+        requirement_version_id=version.id,
+        status="pending",
+        started_at=_utcnow(),
+    )
+    db.add(run)
+    db.flush()
+
+    key_to_task: dict[str, Task] = {}
+    for index, node in enumerate(nodes):
+        if not isinstance(node, dict):
+            continue
+        task = Task(
+            run_id=run.id,
+            key=str(node["key"]),
+            title=str(node.get("title") or node["key"]),
+            agent_key=str(node["agent_key"]),
+            status="pending",
+            ownership_globs=list(node.get("ownership_globs") or []),
+            sort_order=index,
+        )
+        db.add(task)
+        db.flush()
+        key_to_task[task.key] = task
+
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        task = key_to_task.get(str(node["key"]))
+        if not task:
+            continue
+        for dep_key in node.get("depends_on") or []:
+            dep_task = key_to_task.get(str(dep_key))
+            if dep_task:
+                db.add(
+                    TaskDependency(task_id=task.id, depends_on_task_id=dep_task.id)
+                )
+
+    project.status = "building"
+    db.add(
+        AuditEvent(
+            project_id=project_id,
+            actor_type="user",
+            actor_id="owner",
+            action="factory.run_started",
+            entity_type="workflow_run",
+            entity_id=run.id,
+            payload_redacted={"template_key": template_key},
+        )
+    )
+    db.flush()
+    promote_ready_tasks(db, run.id)
+    db.refresh(run)
+    return run
+
+
+def run_to_dict(db: Session, run: WorkflowRun) -> dict:
+    available, _ = docker_available()
+    tasks = sorted(run.tasks, key=lambda t: t.sort_order)
+    return {
+        "id": run.id,
+        "project_id": run.project_id,
+        "template_key": run.template_key,
+        "requirement_version_id": run.requirement_version_id,
+        "status": run.status,
+        "progress_percent": run_progress(tasks),
+        "tasks": tasks,
+        "started_at": run.started_at,
+        "finished_at": run.finished_at,
+        "created_at": run.created_at,
+        "docker_available": available,
+    }
+
+
+def on_task_finished(db: Session, task_id: str) -> None:
+    task = db.get(Task, task_id)
+    if not task:
+        return
+    run = _load_run(db, task.run_id)
+    if not run:
+        return
+    refresh_run_status(db, run)
+    promote_ready_tasks(db, run.id)
+    if run.status == "succeeded":
+        project = db.get(Project, run.project_id)
+        if project:
+            project.status = "planned"
+        db.add(
+            AuditEvent(
+                project_id=run.project_id,
+                actor_type="engine",
+                actor_id="factory",
+                action="factory.run_succeeded",
+                entity_type="workflow_run",
+                entity_id=run.id,
+            )
+        )
+
+
+def retry_blocked_sandbox_tasks(db: Session, run_id: str) -> int:
+    """Re-queue tasks blocked only because Docker was unavailable."""
+    ok, message = docker_available()
+    if not ok:
+        raise ValueError(f"sandbox_unavailable: {message}")
+    run = _load_run(db, run_id)
+    if not run:
+        raise ValueError("not_found")
+    retried = 0
+    for task in run.tasks:
+        reason = task.last_error or ""
+        if task.status != "blocked" or "sandbox_unavailable" not in reason:
+            continue
+        task.status = "ready"
+        task.last_error = None
+        task.finished_at = None
+        if not _has_pending_job(db, task.id):
+            enqueue_execute_task(db, task)
+        retried += 1
+    if retried:
+        run.status = "running"
+        run.finished_at = None
+        project = db.get(Project, run.project_id)
+        if project:
+            project.status = "building"
+        db.add(
+            AuditEvent(
+                project_id=run.project_id,
+                actor_type="user",
+                actor_id="owner",
+                action="factory.sandbox_retried",
+                entity_type="workflow_run",
+                entity_id=run.id,
+                payload_redacted={"retried": retried},
+            )
+        )
+    return retried
+
+
+def _record_sandbox_result(db: Session, run: WorkflowRun, task: Task, result: SandboxResult) -> None:
+    command = " ".join(result.command)
+    body = (
+        f"image: {result.image}\n"
+        f"command: {command}\n"
+        f"exit_code: {result.exit_code}\n"
+        f"duration_seconds: {result.duration_seconds:.1f}\n\n"
+        f"--- stdout ---\n{result.stdout}\n\n--- stderr ---\n{result.stderr}\n"
+    )
+    db.add(
+        Artifact(
+            project_id=run.project_id,
+            version_id=run.requirement_version_id,
+            task_id=task.id,
+            type="test_report",
+            title=f"Sandbox {task.key}: {command}",
+            body=body[:200_000],
+        )
+    )
+
+
+def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task) -> None:
+    ok, message = docker_available()
+    if not ok:
+        task.status = "blocked"
+        task.last_error = f"sandbox_unavailable: {message}"
+        task.finished_at = _utcnow()
+        run.status = "blocked"
+        db.add(
+            AuditEvent(
+                project_id=run.project_id,
+                actor_type="engine",
+                actor_id="worker",
+                action="task.blocked",
+                entity_type="task",
+                entity_id=task.id,
+                payload_redacted={"reason": "sandbox_unavailable"},
+            )
+        )
+        return
+
+    image, workdir, commands = prepare_workspace(run.project_id, task.key)
+    try:
+        result = run_commands(
+            project_id=run.project_id,
+            image=image,
+            workdir=workdir,
+            commands=commands,
+        )
+    except RuntimeError as exc:
+        task.status = "blocked"
+        task.last_error = str(exc)
+        task.finished_at = _utcnow()
+        run.status = "blocked"
+        return
+    _record_sandbox_result(db, run, task, result)
+    if result.exit_code != 0:
+        detail = (result.stderr or result.stdout or "sandbox command failed").strip()
+        task.status = "failed"
+        task.last_error = detail[:2000]
+        task.finished_at = _utcnow()
+        run.status = "failed"
+        run.finished_at = _utcnow()
+        return
+
+    task.status = "passed"
+    task.finished_at = _utcnow()
+    on_task_finished(db, task.id)
+
+
+def execute_task_stub(db: Session, task_id: str) -> bool:
+    """Run one task. Returns False when the task is not runnable yet (job should stay queued)."""
+    task = db.get(Task, task_id)
+    if not task:
+        return True
+    if task.status == "pending":
+        task.status = "ready"
+    if task.status not in ("ready", "running"):
+        return False
+    run = db.get(WorkflowRun, task.run_id)
+    if not run:
+        return True
+
+    task.status = "running"
+    task.started_at = task.started_at or _utcnow()
+    task.last_error = None
+
+    if task.agent_key in SANDBOX_AGENT_KEYS:
+        _run_sandbox_task(db, run, task)
+        return True
+
+    if task.agent_key == "architect":
+        db.add(
+            Artifact(
+                project_id=run.project_id,
+                version_id=run.requirement_version_id,
+                task_id=task.id,
+                type="openapi",
+                title="API contract (stub)",
+                body=(
+                    "Stub OpenAPI produced by P3 worker step 1. "
+                    "Full architect agent output will replace this in a later step."
+                ),
+            )
+        )
+    elif task.agent_key == "reviewer":
+        db.add(
+            Artifact(
+                project_id=run.project_id,
+                version_id=run.requirement_version_id,
+                task_id=task.id,
+                type="review",
+                title="Review (stub)",
+                body="Stub review — awaiting real reviewer agent.",
+            )
+        )
+
+    task.status = "passed"
+    task.finished_at = _utcnow()
+    on_task_finished(db, task.id)
+    return True

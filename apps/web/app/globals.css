@@ -732,6 +732,89 @@ label {
   margin-bottom: 1rem;
 }
 
+.project-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.factory-panel {
+  padding: 1.25rem 1.35rem;
+}
+
+.factory-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.factory-sub {
+  margin: 0.35rem 0 0;
+  max-width: 52rem;
+}
+
+.factory-docker-hint {
+  margin: 0 0 1rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+
+.factory-docker-hint.pending {
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  color: #fde68a;
+}
+
+.factory-docker-hint.ok {
+  background: rgba(34, 197, 94, 0.1);
+  border: 1px solid rgba(34, 197, 94, 0.3);
+  color: #bbf7d0;
+}
+
+.factory-run-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.factory-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.factory-task {
+  padding: 0.65rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #0f1419;
+}
+
+.factory-task-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.factory-task-error {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+}
+
+.factory-worker-hint {
+  margin: 1rem 0 0;
+  font-size: 0.88rem;
+}
+
 .studio-plan-notice {
   margin: 0;
   padding: 0.5rem 0.75rem;

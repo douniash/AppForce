@@ -15,3 +15,6 @@ dist/
 .vscode/
 *.db
 .DS_Store
+data/workspaces/
+services/api/worker.log
+services/api/worker.err.log

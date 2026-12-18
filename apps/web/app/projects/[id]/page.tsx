@@ -1,4 +1,4 @@
-import { RequirementsStudio } from "./requirements-studio";
+import { ProjectWorkspace } from "./project-workspace";
 
 export default async function ProjectDetailPage({
   params,
@@ -8,7 +8,7 @@ export default async function ProjectDetailPage({
   const { id } = await params;
   return (
     <div className="studio-page">
-      <RequirementsStudio projectId={id} />
+      <ProjectWorkspace projectId={id} />
     </div>
   );
 }

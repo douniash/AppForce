@@ -7,7 +7,9 @@ from app.models.tables import (
     AgentPromptVersion,
     StackProfile,
     User,
+    WorkflowTemplate,
 )
+from app.services.factory_templates import NEW_WEB_API_TEMPLATE
 
 CODER_SUFFIX = (
     "When you change code that can be run, built, or type-checked, the platform will run "
@@ -162,5 +164,16 @@ def ensure_seed_data(db: Session) -> None:
                     created_by="system",
                 )
             )
+
+    template = db.get(WorkflowTemplate, NEW_WEB_API_TEMPLATE["key"])
+    if not template:
+        db.add(
+            WorkflowTemplate(
+                key=NEW_WEB_API_TEMPLATE["key"],
+                name=NEW_WEB_API_TEMPLATE["name"],
+                profile_keys=NEW_WEB_API_TEMPLATE["profile_keys"],
+                definition=NEW_WEB_API_TEMPLATE["definition"],
+            )
+        )
 
     db.commit()

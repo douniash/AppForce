@@ -1,0 +1,39 @@
+from datetime import datetime
+
+from pydantic import BaseModel
+
+
+class TaskOut(BaseModel):
+    id: str
+    key: str
+    title: str
+    agent_key: str
+    status: str
+    ownership_globs: list[str]
+    sort_order: int
+    last_error: str | None
+    started_at: datetime | None
+    finished_at: datetime | None
+
+    model_config = {"from_attributes": True}
+
+
+class RunOut(BaseModel):
+    id: str
+    project_id: str
+    template_key: str
+    requirement_version_id: str | None
+    status: str
+    progress_percent: float
+    tasks: list[TaskOut]
+    started_at: datetime | None
+    finished_at: datetime | None
+    created_at: datetime
+    docker_available: bool
+
+    model_config = {"from_attributes": True}
+
+
+class DockerStatusOut(BaseModel):
+    available: bool
+    message: str
