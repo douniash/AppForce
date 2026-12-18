@@ -62,6 +62,9 @@ class Project(Base):
     profiles: Mapped[list["ProjectProfile"]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
+    requirement_versions: Mapped[list["RequirementVersion"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
 
 
 class ProjectProfile(Base):
@@ -118,6 +121,82 @@ class SecretRef(Base):
     scope: Mapped[str] = mapped_column(String(64), default="platform")
     backend: Mapped[str] = mapped_column(String(32), default="keyring")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class RequirementVersion(Base):
+    __tablename__ = "requirement_versions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False)
+    number: Mapped[int] = mapped_column(nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="open")
+    plan_summary: Mapped[str | None] = mapped_column(Text)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    project: Mapped["Project"] = relationship(back_populates="requirement_versions")
+    items: Mapped[list["RequirementItem"]] = relationship(
+        back_populates="version", cascade="all, delete-orphan"
+    )
+    messages: Mapped[list["RequirementMessage"]] = relationship(
+        back_populates="version", cascade="all, delete-orphan", order_by="RequirementMessage.created_at"
+    )
+
+
+class RequirementItem(Base):
+    __tablename__ = "requirement_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    version_id: Mapped[str] = mapped_column(ForeignKey("requirement_versions.id"), nullable=False)
+    type: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), default="info")
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+    version: Mapped["RequirementVersion"] = relationship(back_populates="items")
+
+
+class RequirementMessage(Base):
+    __tablename__ = "requirement_messages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    version_id: Mapped[str] = mapped_column(ForeignKey("requirement_versions.id"), nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    version: Mapped["RequirementVersion"] = relationship(back_populates="messages")
+
+
+class Approval(Base):
+    __tablename__ = "approvals"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False)
+    requirement_version_id: Mapped[str | None] = mapped_column(
+        ForeignKey("requirement_versions.id")
+    )
+    task_id: Mapped[str | None] = mapped_column(String(36))
+    type: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="open")
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Artifact(Base):
+    __tablename__ = "artifacts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False)
+    version_id: Mapped[str | None] = mapped_column(ForeignKey("requirement_versions.id"))
+    task_id: Mapped[str | None] = mapped_column(String(36))
+    type: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    uri: Mapped[str | None] = mapped_column(String(512))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class AuditEvent(Base):

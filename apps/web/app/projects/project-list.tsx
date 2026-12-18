@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPost } from "@/lib/api";
 
@@ -116,7 +117,9 @@ export function ProjectList() {
             <tbody>
               {projects.map((p) => (
                 <tr key={p.id}>
-                  <td>{p.name}</td>
+                  <td>
+                    <Link href={`/projects/${p.id}`}>{p.name}</Link>
+                  </td>
                   <td>
                     <span className="pill">{p.status}</span>
                   </td>

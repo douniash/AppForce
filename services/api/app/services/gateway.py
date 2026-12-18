@@ -66,3 +66,50 @@ async def ping_anthropic_cheap() -> dict:
         "ok": True,
         "reply": "".join(text_blocks).strip() or "(empty)",
     }
+
+
+async def complete_anthropic(
+    *,
+    model_class: str,
+    system: str,
+    messages: list[dict[str, str]],
+    max_tokens: int = 4096,
+) -> str:
+    api_key = get_secret("anthropic_api_key")
+    if not api_key:
+        raise GatewayError("missing_api_key", "Anthropic API key is not configured", 503)
+
+    model = resolve_model(model_class)
+    payload = {
+        "model": model,
+        "max_tokens": max_tokens,
+        "system": system,
+        "messages": messages,
+    }
+    headers = {
+        "x-api-key": api_key,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+    }
+
+    async with httpx.AsyncClient(timeout=120.0) as client:
+        response = await client.post(
+            f"{settings.anthropic_api_base}/v1/messages",
+            json=payload,
+            headers=headers,
+        )
+
+    if response.status_code >= 400:
+        raise GatewayError(
+            "provider_error",
+            f"Anthropic returned HTTP {response.status_code}: {response.text[:300]}",
+            response.status_code,
+        )
+
+    data = response.json()
+    text_blocks = [
+        block.get("text", "")
+        for block in data.get("content", [])
+        if block.get("type") == "text"
+    ]
+    return "".join(text_blocks).strip()

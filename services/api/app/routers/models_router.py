@@ -20,9 +20,21 @@ def get_models() -> ModelsOut:
         primary_provider="anthropic",
         fallback_provider="openai",
         classes=[
-            ModelClassOut("planner", settings.planner_model, settings.fallback_planner_model),
-            ModelClassOut("coder", settings.coder_model, settings.fallback_coder_model),
-            ModelClassOut("cheap", settings.cheap_model, settings.fallback_cheap_model),
+            ModelClassOut(
+                name="planner",
+                primary_model=settings.planner_model,
+                fallback_model=settings.fallback_planner_model,
+            ),
+            ModelClassOut(
+                name="coder",
+                primary_model=settings.coder_model,
+                fallback_model=settings.fallback_coder_model,
+            ),
+            ModelClassOut(
+                name="cheap",
+                primary_model=settings.cheap_model,
+                fallback_model=settings.fallback_cheap_model,
+            ),
         ],
         anthropic_api_key_set=has_secret("anthropic_api_key"),
         openai_api_key_set=has_secret("openai_api_key"),

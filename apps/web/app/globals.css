@@ -196,3 +196,79 @@ label {
   background: #1e3a2f;
   color: var(--ok);
 }
+
+.pill-warn {
+  background: #3d3218;
+  color: var(--warn);
+}
+
+.studio-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+@media (max-width: 900px) {
+  .studio-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.chat-log {
+  max-height: 360px;
+  overflow-y: auto;
+  margin-bottom: 0.75rem;
+}
+
+.chat-bubble {
+  margin-bottom: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  background: #121a24;
+  border: 1px solid var(--border);
+}
+
+.chat-bubble.chat-assistant {
+  border-color: #2a4a7a;
+}
+
+.chat-role {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.chat-input,
+textarea {
+  background: #121a24;
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 0.45rem 0.6rem;
+  width: 100%;
+  margin-bottom: 0.5rem;
+  font-family: inherit;
+}
+
+.req-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.req-list li {
+  margin-bottom: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.plan-preview {
+  white-space: pre-wrap;
+  font-size: 0.82rem;
+  background: #121a24;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem;
+  max-height: 320px;
+  overflow: auto;
+}

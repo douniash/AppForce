@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.db import Base, SessionLocal, engine
-from app.routers import agents, models_router, projects
+from app.routers import agents, approvals, models_router, projects, requirements
 from app.schemas.common import error_dict
 from app.services.seed import ensure_seed_data
 
@@ -48,6 +48,8 @@ app.add_middleware(
 app.include_router(projects.router)
 app.include_router(agents.router)
 app.include_router(models_router.router)
+app.include_router(requirements.router)
+app.include_router(approvals.router)
 
 
 @app.get("/health")
