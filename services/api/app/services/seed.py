@@ -175,5 +175,9 @@ def ensure_seed_data(db: Session) -> None:
                 definition=NEW_WEB_API_TEMPLATE["definition"],
             )
         )
+    else:
+        template.name = NEW_WEB_API_TEMPLATE["name"]
+        template.profile_keys = NEW_WEB_API_TEMPLATE["profile_keys"]
+        template.definition = NEW_WEB_API_TEMPLATE["definition"]
 
     db.commit()

@@ -64,7 +64,9 @@ export function ApprovalsClient() {
               {row.plan_summary ? (
                 <>
                   <p className="muted approval-plan-hint">
-                    Full plan — scroll to see Product Owner decisions at the top.
+                    {row.type === "architecture"
+                      ? "API contract and ADR from the architect. Approve to start implementation."
+                      : "Full plan — scroll to see Product Owner decisions at the top."}
                   </p>
                   <pre className="plan-preview plan-preview-tall">{row.plan_summary}</pre>
                 </>
@@ -88,7 +90,7 @@ export function ApprovalsClient() {
                   disabled={busyId === row.id}
                   onClick={() => void decide(row.id, "approved")}
                 >
-                  Approve plan
+                  {row.type === "architecture" ? "Approve API contract" : "Approve plan"}
                 </button>
                 <button
                   type="button"

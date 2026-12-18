@@ -5,9 +5,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models.tables import Approval, AuditEvent, Project, RequirementMessage, RequirementVersion
+from app.models.tables import Approval, Artifact, AuditEvent, Project, RequirementMessage, RequirementVersion
 from app.schemas.approvals import ApprovalDecision, ApprovalOut
 from app.schemas.common import error_dict
+from app.services.factory import reject_architecture_gate, resume_after_gate
 from app.services.requirements_helpers import load_version, refresh_plan_if_stale
 
 router = APIRouter(prefix="/approvals", tags=["approvals"])
@@ -28,7 +29,20 @@ def list_approvals(
     for row in rows:
         project = db.get(Project, row.project_id)
         summary = None
-        if row.requirement_version_id:
+        if row.type == "architecture" and row.task_id:
+            artifacts = db.scalars(
+                select(Artifact)
+                .where(
+                    Artifact.task_id == row.task_id,
+                    Artifact.type.in_(("openapi", "adr")),
+                )
+                .order_by(Artifact.created_at)
+            ).all()
+            if artifacts:
+                summary = "\n\n".join(f"# {item.title}\n\n{item.body}" for item in artifacts)
+            elif row.notes:
+                summary = row.notes
+        elif row.requirement_version_id:
             version = load_version(db, row.requirement_version_id)
             if version:
                 if row.type == "plan" and refresh_plan_if_stale(db, version):
@@ -71,6 +85,12 @@ def decide_approval(
     approval.status = body.decision
     approval.notes = body.notes
     approval.decided_at = now
+
+    if approval.type == "architecture" and approval.task_id:
+        if body.decision == "approved":
+            resume_after_gate(db, approval.task_id)
+        else:
+            reject_architecture_gate(db, approval.task_id, body.notes)
 
     if approval.type == "plan" and version and project:
         if body.decision == "approved":

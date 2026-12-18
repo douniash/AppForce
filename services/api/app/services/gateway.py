@@ -77,6 +77,7 @@ async def complete_anthropic(
     system: str,
     messages: list[dict[str, str]],
     max_tokens: int = 4096,
+    timeout_seconds: float = 180.0,
     usage_out: dict | None = None,
 ) -> str:
     api_key = get_secret("anthropic_api_key")
@@ -96,7 +97,7 @@ async def complete_anthropic(
         "content-type": "application/json",
     }
 
-    async with httpx.AsyncClient(timeout=120.0) as client:
+    async with httpx.AsyncClient(timeout=timeout_seconds) as client:
         response = await client.post(
             f"{settings.anthropic_api_base}/v1/messages",
             json=payload,

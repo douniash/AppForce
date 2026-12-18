@@ -8,6 +8,7 @@ const links: { href: string; label: string; badge?: boolean }[] = [
   { href: "/", label: "Dashboard", badge: true },
   { href: "/projects", label: "Projects" },
   { href: "/approvals", label: "Approvals" },
+  { href: "/events", label: "Event viewer" },
   { href: "/agents", label: "Agent Registry" },
   { href: "/models", label: "AI Models" },
   { href: "/settings", label: "Settings" },

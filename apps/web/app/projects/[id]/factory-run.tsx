@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/api";
 
 type Task = {
@@ -124,6 +125,13 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
         </p>
       )}
 
+      {active?.status === "blocked" && (
+        <p className="factory-docker-hint pending">
+          Waiting for your architecture approval.{" "}
+          <Link href="/approvals">Open Approvals</Link> to accept or reject the API contract.
+        </p>
+      )}
+
       {error && <p className="error">{error}</p>}
 
       {active ? (
@@ -146,7 +154,8 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
             ))}
           </ol>
           <p className="muted factory-worker-hint">
-            Run <code>services\api\run-worker.bat</code> in a second terminal to process agent tasks.
+            <Link href="/events">Open the event viewer</Link> for errors, the job queue, and agent
+            activity. The worker is <code>services\api\run-worker.bat</code>.
           </p>
         </>
       ) : (

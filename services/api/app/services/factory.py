@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.tables import (
+    Approval,
     Artifact,
     AuditEvent,
     Job,
@@ -16,8 +18,10 @@ from app.models.tables import (
     WorkflowRun,
     WorkflowTemplate,
 )
+from app.services.architect import write_contract
+from app.services import gateway
+from app.services.developer import write_implementation
 from app.services.docker_status import docker_available
-from app.services.factory_templates import NEW_WEB_API_TEMPLATE
 from app.services.sandbox import SandboxResult, prepare_workspace, run_commands
 
 ACTIVE_RUN_STATUSES = ("pending", "running", "paused", "blocked")
@@ -113,6 +117,40 @@ def refresh_run_status(db: Session, run: WorkflowRun) -> None:
     run.status = "pending"
 
 
+def _gated_task_keys(db: Session, run: WorkflowRun) -> set[str]:
+    """Task keys whose downstream work waits on an open human approval."""
+    db.flush()
+    template = db.get(WorkflowTemplate, run.template_key)
+    gates = (template.definition or {}).get("gates") if template else []
+    if not isinstance(gates, list):
+        return set()
+    tasks_by_key = _task_map(run.tasks)
+    held: set[str] = set()
+    for gate in gates:
+        if not isinstance(gate, dict):
+            continue
+        after = str(gate.get("after") or "")
+        approval_type = str(gate.get("approval_type") or "")
+        task = tasks_by_key.get(after)
+        if not task or not approval_type:
+            continue
+        open_approval = db.scalar(
+            select(Approval.id).where(
+                Approval.task_id == task.id,
+                Approval.type == approval_type,
+                Approval.status == "open",
+            )
+        )
+        if open_approval:
+            held.add(after)
+    return held
+
+
+def _apply_approval_hold(db: Session, run: WorkflowRun) -> None:
+    if _gated_task_keys(db, run):
+        run.status = "blocked"
+
+
 def promote_ready_tasks(db: Session, run_id: str) -> int:
     run = _load_run(db, run_id)
     if not run:
@@ -120,10 +158,13 @@ def promote_ready_tasks(db: Session, run_id: str) -> int:
     template = db.get(WorkflowTemplate, run.template_key)
     nodes = (template.definition or {}).get("nodes") if template else []
     edges = _dependency_edges(nodes if isinstance(nodes, list) else [])
+    held = _gated_task_keys(db, run)
     tasks_by_key = _task_map(run.tasks)
     promoted = 0
     for task in sorted(run.tasks, key=lambda t: t.sort_order):
         if task.status != "pending":
+            continue
+        if any(dep in held for dep in edges.get(task.key, [])):
             continue
         if not _deps_satisfied(task, tasks_by_key, edges):
             continue
@@ -132,6 +173,7 @@ def promote_ready_tasks(db: Session, run_id: str) -> int:
         if not _has_pending_job(db, task.id):
             enqueue_execute_task(db, task)
     refresh_run_status(db, run)
+    _apply_approval_hold(db, run)
     return promoted
 
 
@@ -263,6 +305,7 @@ def on_task_finished(db: Session, task_id: str) -> None:
         return
     refresh_run_status(db, run)
     promote_ready_tasks(db, run.id)
+    _apply_approval_hold(db, run)
     if run.status == "succeeded":
         project = db.get(Project, run.project_id)
         if project:
@@ -339,7 +382,7 @@ def _record_sandbox_result(db: Session, run: WorkflowRun, task: Task, result: Sa
     )
 
 
-def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task) -> None:
+def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: str | None = None) -> None:
     ok, message = docker_available()
     if not ok:
         task.status = "blocked"
@@ -358,6 +401,35 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task) -> None:
             )
         )
         return
+
+    if task.agent_key == "developer":
+        project = db.get(Project, run.project_id)
+        if not project:
+            task.status = "failed"
+            task.last_error = "Project not found"
+            task.finished_at = _utcnow()
+            run.status = "failed"
+            return
+        try:
+            summary = write_implementation(db, project=project, task=task, feedback=feedback)
+        except (gateway.GatewayError, ValueError, json.JSONDecodeError) as exc:
+            message = exc.message if isinstance(exc, gateway.GatewayError) else str(exc)
+            task.status = "failed"
+            task.last_error = message[:2000]
+            task.finished_at = _utcnow()
+            run.status = "failed"
+            run.finished_at = _utcnow()
+            return
+        db.add(
+            Artifact(
+                project_id=run.project_id,
+                version_id=run.requirement_version_id,
+                task_id=task.id,
+                type="implementation",
+                title=f"Implementation {task.key}",
+                body=summary,
+            )
+        )
 
     image, workdir, commands = prepare_workspace(run.project_id, task.key)
     try:
@@ -388,6 +460,112 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task) -> None:
     on_task_finished(db, task.id)
 
 
+def resume_after_gate(db: Session, task_id: str) -> None:
+    """Continue downstream tasks after the Product Owner approves a gate."""
+    db.flush()
+    task = db.get(Task, task_id)
+    if not task:
+        return
+    run = db.get(WorkflowRun, task.run_id)
+    if run and run.status == "blocked":
+        run.status = "running"
+        run.finished_at = None
+    promote_ready_tasks(db, task.run_id)
+
+
+def reject_architecture_gate(db: Session, task_id: str, notes: str | None) -> None:
+    """Send the API contract task back to the architect with the rejection notes."""
+    task = db.get(Task, task_id)
+    if not task:
+        return
+    task.status = "ready"
+    task.finished_at = None
+    task.last_error = f"Rejected: {notes.strip()}" if notes and notes.strip() else "Rejected: revise the API contract"
+    if not _has_pending_job(db, task.id):
+        enqueue_execute_task(db, task)
+    run = db.get(WorkflowRun, task.run_id)
+    if run:
+        run.status = "running"
+        run.finished_at = None
+
+
+def _run_architect_task(db: Session, run: WorkflowRun, task: Task, *, feedback: str | None) -> None:
+    from app.services.requirements_helpers import load_version
+
+    version = load_version(db, run.requirement_version_id) if run.requirement_version_id else None
+    project = db.get(Project, run.project_id)
+    if not version or not project:
+        task.status = "failed"
+        task.last_error = "Approved requirements were not found"
+        task.finished_at = _utcnow()
+        run.status = "failed"
+        run.finished_at = _utcnow()
+        return
+    try:
+        contract = write_contract(db, project=project, version=version, feedback=feedback)
+    except (gateway.GatewayError, ValueError, json.JSONDecodeError) as exc:
+        message = exc.message if isinstance(exc, gateway.GatewayError) else str(exc)
+        task.status = "failed"
+        task.last_error = message[:2000]
+        task.finished_at = _utcnow()
+        run.status = "failed"
+        run.finished_at = _utcnow()
+        return
+
+    db.add(
+        Artifact(
+            project_id=run.project_id,
+            version_id=run.requirement_version_id,
+            task_id=task.id,
+            type="openapi",
+            title="OpenAPI contract",
+            body=contract["openapi_text"],
+        )
+    )
+    db.add(
+        Artifact(
+            project_id=run.project_id,
+            version_id=run.requirement_version_id,
+            task_id=task.id,
+            type="adr",
+            title="ADR: API contract",
+            body=contract["adr"],
+        )
+    )
+    already_open = db.scalar(
+        select(Approval.id).where(
+            Approval.task_id == task.id,
+            Approval.type == "architecture",
+            Approval.status == "open",
+        )
+    )
+    if not already_open:
+        db.add(
+            Approval(
+                project_id=run.project_id,
+                requirement_version_id=run.requirement_version_id,
+                task_id=task.id,
+                type="architecture",
+                status="open",
+                notes=contract["summary"],
+            )
+        )
+    db.add(
+        AuditEvent(
+            project_id=run.project_id,
+            actor_type="agent",
+            actor_id="architect",
+            action="architecture.submitted",
+            entity_type="task",
+            entity_id=task.id,
+        )
+    )
+    task.status = "passed"
+    task.finished_at = _utcnow()
+    db.flush()
+    on_task_finished(db, task.id)
+
+
 def execute_task_stub(db: Session, task_id: str) -> bool:
     """Run one task. Returns False when the task is not runnable yet (job should stay queued)."""
     task = db.get(Task, task_id)
@@ -401,29 +579,20 @@ def execute_task_stub(db: Session, task_id: str) -> bool:
     if not run:
         return True
 
+    feedback = task.last_error
     task.status = "running"
     task.started_at = task.started_at or _utcnow()
     task.last_error = None
 
     if task.agent_key in SANDBOX_AGENT_KEYS:
-        _run_sandbox_task(db, run, task)
+        _run_sandbox_task(db, run, task, feedback=feedback)
         return True
 
     if task.agent_key == "architect":
-        db.add(
-            Artifact(
-                project_id=run.project_id,
-                version_id=run.requirement_version_id,
-                task_id=task.id,
-                type="openapi",
-                title="API contract (stub)",
-                body=(
-                    "Stub OpenAPI produced by P3 worker step 1. "
-                    "Full architect agent output will replace this in a later step."
-                ),
-            )
-        )
-    elif task.agent_key == "reviewer":
+        _run_architect_task(db, run, task, feedback=feedback)
+        return True
+
+    if task.agent_key == "reviewer":
         db.add(
             Artifact(
                 project_id=run.project_id,

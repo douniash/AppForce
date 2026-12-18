@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.db import Base, SessionLocal, engine
-from app.routers import agents, approvals, inbox, models_router, projects, requirements, runs
+from app.routers import agents, approvals, events, inbox, models_router, projects, requirements, runs
 from app.schemas.common import error_dict
 from app.services.seed import ensure_seed_data
 
@@ -52,6 +52,7 @@ app.include_router(requirements.router)
 app.include_router(approvals.router)
 app.include_router(inbox.router)
 app.include_router(runs.router)
+app.include_router(events.router)
 
 
 @app.get("/health")
