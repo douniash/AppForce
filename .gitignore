@@ -16,5 +16,6 @@ dist/
 *.db
 .DS_Store
 data/workspaces/
+data/repos/
 services/api/worker.log
 services/api/worker.err.log

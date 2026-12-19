@@ -8,6 +8,7 @@ from app.schemas.common import error_dict
 from app.schemas.runs import DockerStatusOut, RunOut
 from app.services.docker_status import docker_available
 from app.services.factory import retry_blocked_sandbox_tasks, run_to_dict, start_run
+from app.services.github_publish import PublishError, publish_run_pull_request
 
 router = APIRouter(tags=["factory"])
 
@@ -73,6 +74,35 @@ def retry_blocked(run_id: str, db: Session = Depends(get_db)) -> RunOut:
         if code == "not_found":
             raise HTTPException(status_code=404, detail=error_dict("not_found", "Run not found")) from exc
         raise HTTPException(status_code=409, detail=error_dict("sandbox_unavailable", code)) from exc
+    run = db.scalar(
+        select(WorkflowRun)
+        .options(selectinload(WorkflowRun.tasks))
+        .where(WorkflowRun.id == run_id)
+    )
+    assert run
+    return _run_out(db, run)
+
+
+@router.post("/runs/{run_id}/pull-request", response_model=RunOut)
+def open_run_pull_request(run_id: str, db: Session = Depends(get_db)) -> RunOut:
+    run = db.scalar(
+        select(WorkflowRun)
+        .options(selectinload(WorkflowRun.tasks))
+        .where(WorkflowRun.id == run_id)
+    )
+    if not run:
+        raise HTTPException(status_code=404, detail=error_dict("not_found", "Run not found"))
+    if run.status != "succeeded":
+        raise HTTPException(
+            status_code=409,
+            detail=error_dict("run_not_succeeded", "Open the pull request after the factory run succeeds"),
+        )
+    try:
+        publish_run_pull_request(db, run)
+        db.commit()
+    except PublishError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=error_dict("github_unavailable", str(exc))) from exc
     run = db.scalar(
         select(WorkflowRun)
         .options(selectinload(WorkflowRun.tasks))

@@ -302,6 +302,19 @@ class UsageRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class RepositoryBinding(Base):
+    __tablename__ = "repository_bindings"
+
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    github_owner: Mapped[str] = mapped_column(String(128), nullable=False)
+    github_repo: Mapped[str] = mapped_column(String(200), nullable=False)
+    default_branch: Mapped[str] = mapped_column(String(64), nullable=False, default="develop")
+    develop_branch: Mapped[str] = mapped_column(String(64), nullable=False, default="develop")
+    remote_url: Mapped[str] = mapped_column(String(512), nullable=False)
+    pull_request_url: Mapped[str | None] = mapped_column(String(512))
+    pull_request_branch: Mapped[str | None] = mapped_column(String(128))
+
+
 class AuditEvent(Base):
     __tablename__ = "audit_events"
 

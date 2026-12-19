@@ -30,6 +30,8 @@ class RunOut(BaseModel):
     finished_at: datetime | None
     created_at: datetime
     docker_available: bool
+    open_gate: str | None = None
+    pull_request_url: str | None = None
 
     model_config = {"from_attributes": True}
 

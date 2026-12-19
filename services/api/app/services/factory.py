@@ -12,6 +12,7 @@ from app.models.tables import (
     AuditEvent,
     Job,
     Project,
+    RepositoryBinding,
     RequirementVersion,
     Task,
     TaskDependency,
@@ -22,6 +23,8 @@ from app.services.architect import write_contract
 from app.services import gateway
 from app.services.developer import write_implementation
 from app.services.docker_status import docker_available
+from app.services.github_publish import PublishError, publish_run_pull_request
+from app.services.reviewer import write_review
 from app.services.sandbox import SandboxResult, prepare_workspace, run_commands
 
 ACTIVE_RUN_STATUSES = ("pending", "running", "paused", "blocked")
@@ -105,6 +108,10 @@ def refresh_run_status(db: Session, run: WorkflowRun) -> None:
         return
     if any(t.status == "blocked" for t in tasks):
         run.status = "blocked"
+        return
+    if _gated_task_keys(db, run):
+        run.status = "blocked"
+        run.finished_at = None
         return
     if all(t.status in TERMINAL_TASK_STATUSES for t in tasks):
         run.status = "succeeded"
@@ -278,9 +285,24 @@ def start_run(db: Session, project_id: str, *, template_key: str = "new_web_api"
     return run
 
 
+def _open_gate_type(db: Session, run: WorkflowRun) -> str | None:
+    held = _gated_task_keys(db, run)
+    if not held:
+        return None
+    template = db.get(WorkflowTemplate, run.template_key)
+    gates = (template.definition or {}).get("gates") if template else []
+    if not isinstance(gates, list):
+        return None
+    for gate in gates:
+        if isinstance(gate, dict) and str(gate.get("after") or "") in held:
+            return str(gate.get("approval_type") or "") or None
+    return None
+
+
 def run_to_dict(db: Session, run: WorkflowRun) -> dict:
     available, _ = docker_available()
     tasks = sorted(run.tasks, key=lambda t: t.sort_order)
+    binding = db.get(RepositoryBinding, run.project_id)
     return {
         "id": run.id,
         "project_id": run.project_id,
@@ -293,7 +315,35 @@ def run_to_dict(db: Session, run: WorkflowRun) -> dict:
         "finished_at": run.finished_at,
         "created_at": run.created_at,
         "docker_available": available,
+        "open_gate": _open_gate_type(db, run),
+        "pull_request_url": binding.pull_request_url if binding else None,
     }
+
+
+def _mark_run_succeeded(db: Session, run: WorkflowRun) -> None:
+    if run.status != "succeeded":
+        return
+    project = db.get(Project, run.project_id)
+    if project:
+        project.status = "planned"
+    already = db.scalar(
+        select(AuditEvent.id).where(
+            AuditEvent.entity_id == run.id,
+            AuditEvent.action == "factory.run_succeeded",
+        )
+    )
+    if already:
+        return
+    db.add(
+        AuditEvent(
+            project_id=run.project_id,
+            actor_type="engine",
+            actor_id="factory",
+            action="factory.run_succeeded",
+            entity_type="workflow_run",
+            entity_id=run.id,
+        )
+    )
 
 
 def on_task_finished(db: Session, task_id: str) -> None:
@@ -306,20 +356,7 @@ def on_task_finished(db: Session, task_id: str) -> None:
     refresh_run_status(db, run)
     promote_ready_tasks(db, run.id)
     _apply_approval_hold(db, run)
-    if run.status == "succeeded":
-        project = db.get(Project, run.project_id)
-        if project:
-            project.status = "planned"
-        db.add(
-            AuditEvent(
-                project_id=run.project_id,
-                actor_type="engine",
-                actor_id="factory",
-                action="factory.run_succeeded",
-                entity_type="workflow_run",
-                entity_id=run.id,
-            )
-        )
+    _mark_run_succeeded(db, run)
 
 
 def retry_blocked_sandbox_tasks(db: Session, run_id: str) -> int:
@@ -471,22 +508,46 @@ def resume_after_gate(db: Session, task_id: str) -> None:
         run.status = "running"
         run.finished_at = None
     promote_ready_tasks(db, task.run_id)
+    if run:
+        _mark_run_succeeded(db, run)
 
 
 def reject_architecture_gate(db: Session, task_id: str, notes: str | None) -> None:
     """Send the API contract task back to the architect with the rejection notes."""
+    _requeue_gated_task(
+        db,
+        task_id,
+        notes,
+        default_reason="Rejected: revise the API contract",
+    )
+
+
+def reject_review_gate(db: Session, task_id: str, notes: str | None) -> None:
+    """Send the review task back to the reviewer with the rejection notes."""
+    _requeue_gated_task(
+        db,
+        task_id,
+        notes,
+        default_reason="Rejected: revise the code review",
+    )
+
+
+def _requeue_gated_task(db: Session, task_id: str, notes: str | None, *, default_reason: str) -> None:
     task = db.get(Task, task_id)
     if not task:
         return
     task.status = "ready"
     task.finished_at = None
-    task.last_error = f"Rejected: {notes.strip()}" if notes and notes.strip() else "Rejected: revise the API contract"
+    task.last_error = f"Rejected: {notes.strip()}" if notes and notes.strip() else default_reason
     if not _has_pending_job(db, task.id):
         enqueue_execute_task(db, task)
     run = db.get(WorkflowRun, task.run_id)
     if run:
         run.status = "running"
         run.finished_at = None
+        project = db.get(Project, run.project_id)
+        if project:
+            project.status = "building"
 
 
 def _run_architect_task(db: Session, run: WorkflowRun, task: Task, *, feedback: str | None) -> None:
@@ -566,6 +627,82 @@ def _run_architect_task(db: Session, run: WorkflowRun, task: Task, *, feedback: 
     on_task_finished(db, task.id)
 
 
+def _run_reviewer_task(db: Session, run: WorkflowRun, task: Task, *, feedback: str | None) -> None:
+    project = db.get(Project, run.project_id)
+    if not project:
+        task.status = "failed"
+        task.last_error = "Project not found"
+        task.finished_at = _utcnow()
+        run.status = "failed"
+        run.finished_at = _utcnow()
+        return
+    try:
+        review = write_review(db, project=project, run=run, task=task, feedback=feedback)
+    except (gateway.GatewayError, ValueError, json.JSONDecodeError) as exc:
+        message = exc.message if isinstance(exc, gateway.GatewayError) else str(exc)
+        task.status = "failed"
+        task.last_error = message[:2000]
+        task.finished_at = _utcnow()
+        run.status = "failed"
+        run.finished_at = _utcnow()
+        return
+
+    db.add(
+        Artifact(
+            project_id=run.project_id,
+            version_id=run.requirement_version_id,
+            task_id=task.id,
+            type="review",
+            title=f"Code review ({review['verdict']})",
+            body=review["markdown"],
+        )
+    )
+    try:
+        publish_run_pull_request(db, run)
+    except PublishError as exc:
+        task.status = "failed"
+        task.last_error = str(exc)[:2000]
+        task.finished_at = _utcnow()
+        run.status = "failed"
+        run.finished_at = _utcnow()
+        return
+
+    already_open = db.scalar(
+        select(Approval.id).where(
+            Approval.task_id == task.id,
+            Approval.type == "merge",
+            Approval.status == "open",
+        )
+    )
+    if not already_open:
+        db.add(
+            Approval(
+                project_id=run.project_id,
+                requirement_version_id=run.requirement_version_id,
+                task_id=task.id,
+                type="merge",
+                status="open",
+                notes=f"{review['verdict']}: {review['summary']}"[:2000],
+            )
+        )
+
+    db.add(
+        AuditEvent(
+            project_id=run.project_id,
+            actor_type="agent",
+            actor_id="reviewer",
+            action="review.submitted",
+            entity_type="task",
+            entity_id=task.id,
+            payload_redacted={"verdict": review["verdict"]},
+        )
+    )
+    task.status = "passed"
+    task.finished_at = _utcnow()
+    db.flush()
+    on_task_finished(db, task.id)
+
+
 def execute_task_stub(db: Session, task_id: str) -> bool:
     """Run one task. Returns False when the task is not runnable yet (job should stay queued)."""
     task = db.get(Task, task_id)
@@ -593,16 +730,8 @@ def execute_task_stub(db: Session, task_id: str) -> bool:
         return True
 
     if task.agent_key == "reviewer":
-        db.add(
-            Artifact(
-                project_id=run.project_id,
-                version_id=run.requirement_version_id,
-                task_id=task.id,
-                type="review",
-                title="Review (stub)",
-                body="Stub review — awaiting real reviewer agent.",
-            )
-        )
+        _run_reviewer_task(db, run, task, feedback=feedback)
+        return True
 
     task.status = "passed"
     task.finished_at = _utcnow()

@@ -5,7 +5,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models.tables import Approval, Artifact, AuditEvent, Project, RequirementMessage, RequirementVersion
+from app.models.tables import (
+    Approval,
+    Artifact,
+    AuditEvent,
+    Project,
+    RepositoryBinding,
+    RequirementMessage,
+    RequirementVersion,
+)
 from app.schemas.approvals import ApprovalDecision, ApprovalOut
 from app.schemas.common import error_dict
 from app.services.factory import reject_architecture_gate, reject_review_gate, resume_after_gate
@@ -55,6 +63,10 @@ def list_approvals(
                 summary = f"# {review.title}\n\n{review.body}"
             elif row.notes:
                 summary = row.notes
+            binding = db.get(RepositoryBinding, row.project_id)
+            if binding and binding.pull_request_url:
+                link = f"Pull request into develop: {binding.pull_request_url}"
+                summary = f"{link}\n\n{summary}" if summary else link
         elif row.requirement_version_id:
             version = load_version(db, row.requirement_version_id)
             if version:

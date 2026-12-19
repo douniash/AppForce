@@ -21,6 +21,8 @@ type Run = {
   progress_percent: number;
   tasks: Task[];
   docker_available: boolean;
+  open_gate?: string | null;
+  pull_request_url?: string | null;
 };
 
 type Props = {
@@ -127,8 +129,13 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
 
       {active?.status === "blocked" && (
         <p className="factory-docker-hint pending">
-          Waiting for your architecture approval.{" "}
-          <Link href="/approvals">Open Approvals</Link> to accept or reject the API contract.
+          {active.open_gate === "merge"
+            ? "Waiting for your merge approval. "
+            : "Waiting for your architecture approval. "}
+          <Link href="/approvals">Open Approvals</Link>
+          {active.open_gate === "merge"
+            ? " to accept or reject the code review."
+            : " to accept or reject the API contract."}
         </p>
       )}
 
@@ -153,6 +160,14 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
               </li>
             ))}
           </ol>
+          {active.pull_request_url && (
+            <p className="factory-docker-hint ok">
+              Pull request into develop:{" "}
+              <a href={active.pull_request_url} target="_blank" rel="noreferrer">
+                {active.pull_request_url}
+              </a>
+            </p>
+          )}
           <p className="muted factory-worker-hint">
             <Link href="/events">Open the event viewer</Link> for errors, the job queue, and agent
             activity. The worker is <code>services\api\run-worker.bat</code>.
