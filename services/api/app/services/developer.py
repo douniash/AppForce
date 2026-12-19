@@ -173,10 +173,16 @@ def write_implementation(
     feedback: str | None = None,
     root: Path | None = None,
 ) -> str:
-    hint = _TASK_HINTS.get(task.key)
+    hint_key = task.source_key or task.key
+    hint = _TASK_HINTS.get(hint_key)
     if not hint:
         raise ValueError(f"No developer instructions for task {task.key}")
-    if task.key == "api_impl":
+    if task.source_key:
+        hint = (
+            f"This is a defect fix for {task.source_key}. Stay inside the ownership globs. "
+            + hint
+        )
+    if hint_key == "api_impl":
         contract = _contract_paths_summary(db, project.id)
         max_tokens = DEVELOPER_API_MAX_TOKENS
         file_cap = 4
@@ -232,7 +238,7 @@ def write_implementation(
         summary, files = _parse_files(raw)
     except ValueError as exc:
         parse_error = exc
-        if task.key == "api_impl" and re.search(r"truncat|not valid JSON", str(exc), re.I):
+        if hint_key == "api_impl" and re.search(r"truncat|not valid JSON", str(exc), re.I):
             user += (
                 "\n\nYour last reply was truncated or invalid JSON. "
                 "Return FEWER than 220 lines in main.py and only 3–4 small files."

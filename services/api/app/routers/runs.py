@@ -7,7 +7,14 @@ from app.models.tables import WorkflowRun
 from app.schemas.common import error_dict
 from app.schemas.runs import DockerStatusOut, RunOut
 from app.services.docker_status import docker_available
-from app.services.factory import retry_blocked_sandbox_tasks, run_to_dict, start_run
+from app.services.factory import (
+    cancel_run,
+    pause_run,
+    resume_run,
+    retry_blocked_sandbox_tasks,
+    run_to_dict,
+    start_run,
+)
 from app.services.github_publish import PublishError, publish_run_pull_request
 
 router = APIRouter(tags=["factory"])
@@ -63,6 +70,39 @@ def create_project_run(project_id: str, db: Session = Depends(get_db)) -> RunOut
     )
     assert run
     return _run_out(db, run)
+
+
+def _control_run(db: Session, run_id: str, action) -> RunOut:
+    try:
+        action(db, run_id)
+        db.commit()
+    except ValueError as exc:
+        code = str(exc)
+        if code == "not_found":
+            raise HTTPException(status_code=404, detail=error_dict("not_found", "Run not found")) from exc
+        raise HTTPException(status_code=409, detail=error_dict(code, code.replace("_", " "))) from exc
+    run = db.scalar(
+        select(WorkflowRun)
+        .options(selectinload(WorkflowRun.tasks))
+        .where(WorkflowRun.id == run_id)
+    )
+    assert run
+    return _run_out(db, run)
+
+
+@router.post("/runs/{run_id}/pause", response_model=RunOut)
+def pause_factory_run(run_id: str, db: Session = Depends(get_db)) -> RunOut:
+    return _control_run(db, run_id, pause_run)
+
+
+@router.post("/runs/{run_id}/resume", response_model=RunOut)
+def resume_factory_run(run_id: str, db: Session = Depends(get_db)) -> RunOut:
+    return _control_run(db, run_id, resume_run)
+
+
+@router.post("/runs/{run_id}/cancel", response_model=RunOut)
+def cancel_factory_run(run_id: str, db: Session = Depends(get_db)) -> RunOut:
+    return _control_run(db, run_id, cancel_run)
 
 
 @router.post("/runs/{run_id}/retry-blocked", response_model=RunOut)

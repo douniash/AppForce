@@ -244,6 +244,11 @@ class Task(Base):
     reserved_eur: Mapped[float] = mapped_column(Numeric(12, 4), default=0)
     actual_eur: Mapped[float] = mapped_column(Numeric(12, 4), default=0)
     last_error: Mapped[str | None] = mapped_column(Text)
+    last_error_signature: Mapped[str | None] = mapped_column(String(500))
+    error_repeat_count: Mapped[int] = mapped_column(default=0)
+    checkpoint_id: Mapped[str | None] = mapped_column(String(36))
+    source_key: Mapped[str | None] = mapped_column(String(64))
+    instruction: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

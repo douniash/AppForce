@@ -16,7 +16,12 @@ from app.models.tables import (
 )
 from app.schemas.approvals import ApprovalDecision, ApprovalOut
 from app.schemas.common import error_dict
-from app.services.factory import reject_architecture_gate, reject_review_gate, resume_after_gate
+from app.services.factory import (
+    reject_architecture_gate,
+    reject_review_gate,
+    resume_after_gate,
+    resume_stagnation,
+)
 from app.services.requirements_helpers import load_version, refresh_plan_if_stale
 
 router = APIRouter(prefix="/approvals", tags=["approvals"])
@@ -67,6 +72,8 @@ def list_approvals(
             if binding and binding.pull_request_url:
                 link = f"Pull request into develop: {binding.pull_request_url}"
                 summary = f"{link}\n\n{summary}" if summary else link
+        elif row.type == "stagnation":
+            summary = row.notes
         elif row.requirement_version_id:
             version = load_version(db, row.requirement_version_id)
             if version:
@@ -123,6 +130,9 @@ def decide_approval(
             resume_after_gate(db, approval.task_id)
         else:
             reject_review_gate(db, approval.task_id, body.notes)
+
+    if approval.type == "stagnation" and approval.task_id and body.decision == "approved":
+        resume_stagnation(db, approval.task_id)
 
     if approval.type == "plan" and version and project:
         if body.decision == "approved":

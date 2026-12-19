@@ -35,6 +35,15 @@ async def lifespan(_app: FastAPI):
             "see docs/setup/postgresql.md — and check DATABASE_URL in .env"
         ) from exc
     Base.metadata.create_all(bind=engine)
+    with engine.begin() as connection:
+        for statement in (
+            "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS last_error_signature VARCHAR(500)",
+            "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS error_repeat_count INTEGER DEFAULT 0",
+            "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS checkpoint_id VARCHAR(36)",
+            "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS source_key VARCHAR(64)",
+            "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS instruction TEXT",
+        ):
+            connection.execute(text(statement))
     db = SessionLocal()
     try:
         ensure_seed_data(db)

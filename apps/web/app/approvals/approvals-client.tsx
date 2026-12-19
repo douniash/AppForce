@@ -111,7 +111,9 @@ export function ApprovalsClient() {
                       ? "API contract and ADR from the architect. Approve to start implementation."
                       : row.type === "merge"
                         ? "Code review from the reviewer. Approve merge to close the factory run. Reject sends the review back."
-                        : "Full plan — scroll to see Product Owner decisions at the top."}
+                        : row.type === "stagnation"
+                          ? "The same test or build error repeated three times. Approve to retry the blocked task."
+                          : "Full plan — scroll to see Product Owner decisions at the top."}
                   </p>
                   <pre className="plan-preview plan-preview-tall">{row.plan_summary}</pre>
                 </>
@@ -139,7 +141,9 @@ export function ApprovalsClient() {
                     ? "Approve API contract"
                     : row.type === "merge"
                       ? "Approve merge"
-                      : "Approve plan"}
+                      : row.type === "stagnation"
+                        ? "Retry blocked task"
+                        : "Approve plan"}
                 </button>
                 <button
                   type="button"
@@ -179,7 +183,9 @@ export function ApprovalsClient() {
                       ? "API contract and ADR"
                       : row.type === "merge"
                         ? "Code review"
-                        : "Plan"}
+                        : row.type === "stagnation"
+                          ? "Stagnation"
+                          : "Plan"}
                   </summary>
                   <pre className="plan-preview">{row.plan_summary}</pre>
                 </details>

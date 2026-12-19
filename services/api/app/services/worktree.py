@@ -45,6 +45,13 @@ class IntegrationConflict(WorktreeError):
         super().__init__(f"Integration conflict in {task_key}: {names}")
 
 
+def head_sha(worktree: Path) -> str | None:
+    try:
+        return _git(worktree, ["rev-parse", "HEAD"])
+    except WorktreeError:
+        return None
+
+
 def task_branch(task: Task) -> str:
     return f"task/{task.key}-{task.id[:8]}"
 

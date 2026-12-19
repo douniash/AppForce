@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.tables import (
+    AgentDefinition,
     Approval,
     Artifact,
     AuditEvent,
@@ -32,10 +33,12 @@ from app.services.worktree import (
     IntegrationConflict,
     WorktreeError,
     commit_task,
+    head_sha,
     integrate_run,
     prepare_conflict_worktree,
     prepare_task_worktree,
 )
+from app.services.timeline import record_checkpoint
 
 ACTIVE_RUN_STATUSES = ("pending", "running", "paused", "blocked")
 TERMINAL_TASK_STATUSES = ("passed", "cancelled")
@@ -47,11 +50,11 @@ def _utcnow() -> datetime:
 
 
 def run_progress(tasks: list[Task]) -> float:
-    if not tasks:
+    counted = [task for task in tasks if task.status != "cancelled"]
+    if not counted:
         return 0.0
-    passed = sum(1 for t in tasks if t.status == "passed")
-    total = len(tasks)
-    return round(100.0 * passed / total, 1)
+    passed = sum(1 for task in counted if task.status == "passed")
+    return round(100.0 * passed / len(counted), 1)
 
 
 def _task_map(tasks: list[Task]) -> dict[str, Task]:
@@ -111,12 +114,21 @@ def enqueue_execute_task(db: Session, task: Task, *, priority: int = 10) -> Job:
 
 
 def refresh_run_status(db: Session, run: WorkflowRun) -> None:
+    if run.status in ("cancelled", "paused"):
+        return
     tasks = run.tasks
     if any(t.status == "failed" for t in tasks):
         run.status = "failed"
         run.finished_at = run.finished_at or _utcnow()
         return
-    if any(t.status == "blocked" for t in tasks):
+    blocking = [
+        t
+        for t in tasks
+        if t.status == "blocked"
+        and not (t.last_error or "").startswith("waiting_for_defect:")
+        and not (t.last_error or "").startswith("review_changes:")
+    ]
+    if blocking:
         run.status = "blocked"
         return
     if any(t.status == "paused" for t in tasks):
@@ -174,7 +186,7 @@ def _apply_approval_hold(db: Session, run: WorkflowRun) -> None:
 
 def promote_ready_tasks(db: Session, run_id: str) -> int:
     run = _load_run(db, run_id)
-    if not run:
+    if not run or run.status in ("paused", "cancelled", "failed", "succeeded"):
         return 0
     template = db.get(WorkflowTemplate, run.template_key)
     nodes = (template.definition or {}).get("nodes") if template else []
@@ -381,6 +393,149 @@ def _mark_run_succeeded(db: Session, run: WorkflowRun) -> None:
     )
 
 
+_DEFECT_OWNER = {
+    "qa_api": "api_impl",
+    "qa_web": "web_impl",
+    "database": "database",
+    "api_impl": "api_impl",
+    "web_impl": "web_impl",
+    "integrate_fix": "integrate_fix",
+}
+
+
+def _signature(command: str, detail: str, exit_code: int | None) -> str:
+    first = ""
+    for line in (detail or "").splitlines():
+        if line.strip():
+            first = line.strip()
+            break
+    return f"{command}|{exit_code}|{first}"[:500]
+
+
+def _runtime_seconds(db: Session, task: Task) -> int:
+    agent = db.get(AgentDefinition, task.agent_key)
+    minutes = int(agent.max_runtime_minutes) if agent and agent.max_runtime_minutes else 15
+    return max(60, minutes * 60)
+
+
+def _save_checkpoint(db: Session, task: Task, work_root) -> None:
+    sha = head_sha(work_root) if work_root is not None else None
+    artifacts = db.scalars(select(Artifact.id).where(Artifact.task_id == task.id)).all()
+    row = record_checkpoint(db, task.id, sha, [str(item) for item in artifacts])
+    task.checkpoint_id = row.id
+
+
+def _checkpoint_ready(db: Session, task: Task, work_root) -> bool:
+    if not task.checkpoint_id or work_root is None:
+        return False
+    from app.models.tables import Checkpoint
+
+    checkpoint = db.get(Checkpoint, task.checkpoint_id)
+    if not checkpoint or not checkpoint.git_sha:
+        return False
+    return head_sha(work_root) == checkpoint.git_sha
+
+
+def _open_defect(db: Session, run: WorkflowRun, task: Task, detail: str) -> Task:
+    owner_key = task.source_key or _DEFECT_OWNER.get(task.key, task.key)
+    owner = next((item for item in run.tasks if item.key == owner_key), task)
+    existing = next(
+        (
+            item
+            for item in run.tasks
+            if item.source_key == owner_key and item.status in ("pending", "ready", "running", "paused")
+        ),
+        None,
+    )
+    if existing:
+        return existing
+    count = sum(1 for item in run.tasks if item.source_key == owner_key) + 1
+    defect = Task(
+        run_id=run.id,
+        key=f"fix-{owner_key}-{count}"[:64],
+        title=f"Fix {owner_key}",
+        agent_key="developer",
+        status="ready",
+        ownership_globs=list(owner.ownership_globs or []),
+        source_key=owner_key,
+        sort_order=max((item.sort_order for item in run.tasks), default=0) + 1,
+        last_error=detail[:2000],
+        instruction=detail[:2000],
+    )
+    db.add(defect)
+    db.flush()
+    run.tasks.append(defect)
+    enqueue_execute_task(db, defect)
+    return defect
+
+
+def handle_task_failure(
+    db: Session,
+    run: WorkflowRun,
+    task: Task,
+    detail: str,
+    *,
+    command: str = "",
+    exit_code: int | None = None,
+) -> None:
+    """Retry, block on stagnation, or open a developer defect. Does not fail the whole run yet."""
+    signature = _signature(command, detail, exit_code)
+    if task.last_error_signature == signature:
+        task.error_repeat_count = (task.error_repeat_count or 0) + 1
+    else:
+        task.last_error_signature = signature
+        task.error_repeat_count = 1
+    task.last_error = detail[:2000]
+    task.finished_at = _utcnow()
+    settle_task(db, task)
+
+    if (task.error_repeat_count or 0) >= 3:
+        task.status = "blocked"
+        db.add(
+            Approval(
+                project_id=run.project_id,
+                requirement_version_id=run.requirement_version_id,
+                task_id=task.id,
+                type="stagnation",
+                status="open",
+                notes=f"Stagnation: the same error repeated 3 times. {detail[:400]}",
+            )
+        )
+        notify_once(
+            db,
+            project_id=run.project_id,
+            type=f"task.stagnation.{task.id[:8]}",
+            title=f"Task blocked: {task.key}",
+            body="The same test error repeated three times.",
+        )
+        run.status = "blocked"
+        return
+
+    if task.agent_key == "qa":
+        _open_defect(db, run, task, detail)
+        task.status = "blocked"
+        task.last_error = f"waiting_for_defect: {detail[:1800]}"
+        run.status = "running"
+        run.finished_at = None
+        return
+
+    if (task.retry_count or 0) < (task.max_retries or 3):
+        task.retry_count = (task.retry_count or 0) + 1
+        task.status = "ready"
+        task.finished_at = None
+        if not _has_pending_job(db, task.id):
+            enqueue_execute_task(db, task)
+        run.status = "running"
+        run.finished_at = None
+        return
+
+    _open_defect(db, run, task, detail)
+    task.status = "blocked"
+    task.last_error = f"waiting_for_defect: {detail[:1800]}"
+    run.status = "running"
+    run.finished_at = None
+
+
 def on_task_finished(db: Session, task_id: str) -> None:
     task = db.get(Task, task_id)
     if not task:
@@ -388,6 +543,50 @@ def on_task_finished(db: Session, task_id: str) -> None:
     run = _load_run(db, task.run_id)
     if not run:
         return
+    if task.source_key and task.status == "passed":
+        original = next((item for item in run.tasks if item.key == task.source_key), None)
+        if original and original.status == "blocked" and (original.last_error or "").startswith("waiting_for_defect:"):
+            original.status = "ready"
+            original.finished_at = None
+            original.last_error = task.instruction
+            if not _has_pending_job(db, original.id):
+                enqueue_execute_task(db, original)
+        review = next((item for item in run.tasks if item.key == "review"), None)
+        if review and review.status == "blocked" and (review.last_error or "").startswith("review_changes:"):
+            qa_key = {"api_impl": "qa_api", "database": "qa_api", "web_impl": "qa_web"}.get(task.source_key)
+            qa = next((item for item in run.tasks if item.key == qa_key), None) if qa_key else None
+            if qa and qa.status == "passed":
+                qa.status = "ready"
+                qa.finished_at = None
+                if not _has_pending_job(db, qa.id):
+                    enqueue_execute_task(db, qa)
+    review = next((item for item in run.tasks if item.key == "review"), None)
+    open_fixes = [
+        item
+        for item in run.tasks
+        if item.source_key and item.status not in ("passed", "cancelled")
+    ]
+    qa_busy = any(
+        item.key in ("qa_api", "qa_web") and item.status in ("pending", "ready", "running")
+        for item in run.tasks
+    )
+    qa_passed = all(
+        item.status == "passed"
+        for item in run.tasks
+        if item.key in ("qa_api", "qa_web")
+    )
+    if (
+        review
+        and review.status == "blocked"
+        and (review.last_error or "").startswith("review_changes:")
+        and not open_fixes
+        and not qa_busy
+        and qa_passed
+    ):
+        review.status = "ready"
+        review.finished_at = None
+        if not _has_pending_job(db, review.id):
+            enqueue_execute_task(db, review)
     if task.key == "integrate_fix" and task.status == "passed":
         review = next((item for item in run.tasks if item.key == "review"), None)
         if review and review.status == "blocked" and "Integration conflict" in (review.last_error or ""):
@@ -497,11 +696,7 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: st
         try:
             work_root = prepare_task_worktree(db, project, run, task)
         except WorktreeError as exc:
-            task.status = "failed"
-            task.last_error = str(exc)[:2000]
-            task.finished_at = _utcnow()
-            run.status = "failed"
-            run.finished_at = _utcnow()
+            handle_task_failure(db, run, task, str(exc), command="git_worktree")
             return
 
     if task.agent_key == "developer":
@@ -511,18 +706,17 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: st
             task.finished_at = _utcnow()
             run.status = "failed"
             return
-        try:
-            summary = write_implementation(
-                db, project=project, task=task, feedback=feedback, root=work_root
-            )
-        except (gateway.GatewayError, ValueError, json.JSONDecodeError) as exc:
-            message = exc.message if isinstance(exc, gateway.GatewayError) else str(exc)
-            task.status = "failed"
-            task.last_error = message[:2000]
-            task.finished_at = _utcnow()
-            run.status = "failed"
-            run.finished_at = _utcnow()
-            return
+        if _checkpoint_ready(db, task, work_root):
+            summary = "Resumed from checkpoint; implementation files were already written."
+        else:
+            try:
+                summary = write_implementation(
+                    db, project=project, task=task, feedback=feedback, root=work_root
+                )
+            except (gateway.GatewayError, ValueError, json.JSONDecodeError) as exc:
+                message = exc.message if isinstance(exc, gateway.GatewayError) else str(exc)
+                handle_task_failure(db, run, task, message, command="write_files")
+                return
         db.add(
             Artifact(
                 project_id=run.project_id,
@@ -533,16 +727,15 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: st
                 body=summary,
             )
         )
+        db.flush()
+        if not _checkpoint_ready(db, task, work_root):
+            _save_checkpoint(db, task, work_root)
 
     if task.key == "integrate_fix":
         try:
             _run_profile_tests(db, run, task, work_root)
         except (WorktreeError, RuntimeError) as exc:
-            task.status = "failed"
-            task.last_error = str(exc)[:2000]
-            task.finished_at = _utcnow()
-            run.status = "failed"
-            run.finished_at = _utcnow()
+            handle_task_failure(db, run, task, str(exc), command="profile_tests")
             return
     else:
         image, workdir, commands = prepare_workspace(run.project_id, task.key, work_root)
@@ -553,6 +746,7 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: st
                 workdir=workdir,
                 commands=commands,
                 host_root=work_root,
+                timeout_seconds=_runtime_seconds(db, task),
             )
         except RuntimeError as exc:
             task.status = "blocked"
@@ -563,24 +757,24 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: st
         _record_sandbox_result(db, run, task, result)
         if result.exit_code != 0:
             detail = (result.stderr or result.stdout or "sandbox command failed").strip()
-            task.status = "failed"
-            task.last_error = detail[:2000]
-            task.finished_at = _utcnow()
-            run.status = "failed"
-            run.finished_at = _utcnow()
+            handle_task_failure(
+                db,
+                run,
+                task,
+                detail,
+                command=" ".join(result.command),
+                exit_code=result.exit_code,
+            )
             return
 
     if work_root is not None:
         try:
             commit_task(work_root, task)
         except WorktreeError as exc:
-            task.status = "failed"
-            task.last_error = str(exc)[:2000]
-            task.finished_at = _utcnow()
-            run.status = "failed"
-            run.finished_at = _utcnow()
+            handle_task_failure(db, run, task, str(exc), command="git_commit")
             return
 
+    _save_checkpoint(db, task, work_root)
     task.status = "passed"
     task.finished_at = _utcnow()
     on_task_finished(db, task.id)
@@ -657,11 +851,7 @@ def _run_architect_task(db: Session, run: WorkflowRun, task: Task, *, feedback: 
         commit_task(root, task)
     except (gateway.GatewayError, ValueError, json.JSONDecodeError, WorktreeError) as exc:
         message = exc.message if isinstance(exc, gateway.GatewayError) else str(exc)
-        task.status = "failed"
-        task.last_error = message[:2000]
-        task.finished_at = _utcnow()
-        run.status = "failed"
-        run.finished_at = _utcnow()
+        handle_task_failure(db, run, task, message, command="write_contract")
         return
 
     db.add(
@@ -719,6 +909,8 @@ def _run_architect_task(db: Session, run: WorkflowRun, task: Task, *, feedback: 
             entity_id=task.id,
         )
     )
+    db.flush()
+    _save_checkpoint(db, task, root)
     task.status = "passed"
     task.finished_at = _utcnow()
     db.flush()
@@ -735,6 +927,7 @@ def _run_profile_tests(db: Session, run: WorkflowRun, task: Task, root) -> None:
             workdir=workdir,
             commands=commands,
             host_root=root,
+            timeout_seconds=_runtime_seconds(db, task),
         )
         _record_sandbox_result(db, run, task, result)
         if result.exit_code != 0:
@@ -819,11 +1012,7 @@ def _run_reviewer_task(db: Session, run: WorkflowRun, task: Task, *, feedback: s
         return
     except (gateway.GatewayError, ValueError, json.JSONDecodeError, WorktreeError, RuntimeError) as exc:
         message = exc.message if isinstance(exc, gateway.GatewayError) else str(exc)
-        task.status = "failed"
-        task.last_error = message[:2000]
-        task.finished_at = _utcnow()
-        run.status = "failed"
-        run.finished_at = _utcnow()
+        handle_task_failure(db, run, task, message, command="review")
         return
 
     db.add(
@@ -836,15 +1025,30 @@ def _run_reviewer_task(db: Session, run: WorkflowRun, task: Task, *, feedback: s
             body=review["markdown"],
         )
     )
+    if review["verdict"] != "approve":
+        for owner_key in ("api_impl", "web_impl"):
+            owner = next((item for item in run.tasks if item.key == owner_key), None)
+            if owner:
+                _open_defect(db, run, owner, review["markdown"])
+        task.status = "blocked"
+        task.last_error = f"review_changes: {review['summary']}"[:2000]
+        task.finished_at = None
+        settle_task(db, task)
+        run.status = "running"
+        run.finished_at = None
+        notify_once(
+            db,
+            project_id=run.project_id,
+            type=f"review.changes.{task.id[:8]}",
+            title="Review requested changes",
+            body=review["summary"][:500],
+        )
+        return
     try:
         binding = publish_run_pull_request(db, run)
         pr_url = binding.pull_request_url
     except PublishError as exc:
-        task.status = "failed"
-        task.last_error = str(exc)[:2000]
-        task.finished_at = _utcnow()
-        run.status = "failed"
-        run.finished_at = _utcnow()
+        handle_task_failure(db, run, task, str(exc), command="open_pull_request")
         return
 
     already_open = db.scalar(
@@ -895,13 +1099,33 @@ def execute_task_stub(db: Session, task_id: str) -> bool:
     task = db.get(Task, task_id)
     if not task:
         return True
+    run = db.get(WorkflowRun, task.run_id)
+    if not run:
+        return True
+    if run.status == "cancelled" or task.status == "cancelled":
+        if task.status not in ("passed", "cancelled"):
+            task.status = "cancelled"
+            task.finished_at = _utcnow()
+            settle_task(db, task)
+        return True
+    if run.status == "paused" and task.status != "running":
+        return False
     if task.status == "pending":
         task.status = "ready"
     if task.status not in ("ready", "running"):
         return False
-    run = db.get(WorkflowRun, task.run_id)
-    if not run:
-        return True
+
+    if task.started_at:
+        started = task.started_at
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=timezone.utc)
+        if (_utcnow() - started).total_seconds() > _runtime_seconds(db, task):
+            task.status = "blocked"
+            task.last_error = "max_runtime_minutes exceeded"
+            task.finished_at = _utcnow()
+            settle_task(db, task)
+            run.status = "blocked"
+            return True
 
     project = db.get(Project, run.project_id)
     if project and not reserve_task(db, project, task):
@@ -911,7 +1135,7 @@ def execute_task_stub(db: Session, task_id: str) -> bool:
         run.finished_at = None
         return True
 
-    feedback = task.last_error
+    feedback = task.instruction or task.last_error
     task.status = "running"
     task.started_at = task.started_at or _utcnow()
     task.last_error = None
@@ -953,4 +1177,215 @@ def execute_task_stub(db: Session, task_id: str) -> bool:
             title=f"Task paused: {task.key}",
             body=(task.last_error or "The task is paused.")[:500],
         )
+    db.refresh(run)
+    if run.status == "cancelled" and task.status not in ("passed", "cancelled"):
+        task.status = "cancelled"
+        task.finished_at = _utcnow()
+        settle_task(db, task)
+    elif run.status != "paused":
+        loaded = _load_run(db, run.id)
+        if loaded:
+            refresh_run_status(db, loaded)
     return True
+
+
+def _cancel_jobs(db: Session, *, run_id: str | None = None, task_id: str | None = None) -> None:
+    query = select(Job).where(Job.status.in_(("pending", "running")))
+    if run_id:
+        query = query.where(Job.run_id == run_id)
+    if task_id:
+        query = query.where(Job.task_id == task_id)
+    for job in db.scalars(query).all():
+        job.status = "cancelled"
+        job.locked_by = None
+        job.locked_at = None
+        job.finished_at = _utcnow()
+        job.last_error = "cancelled by user"
+
+
+def pause_run(db: Session, run_id: str) -> WorkflowRun:
+    run = _load_run(db, run_id)
+    if not run:
+        raise ValueError("not_found")
+    if run.status not in ("pending", "running", "blocked"):
+        raise ValueError("not_pausable")
+    run.status = "paused"
+    run.finished_at = None
+    db.add(
+        AuditEvent(
+            project_id=run.project_id,
+            actor_type="user",
+            actor_id="owner",
+            action="run.paused",
+            entity_type="workflow_run",
+            entity_id=run.id,
+        )
+    )
+    return run
+
+
+def resume_run(db: Session, run_id: str) -> WorkflowRun:
+    run = _load_run(db, run_id)
+    if not run:
+        raise ValueError("not_found")
+    if run.status != "paused":
+        raise ValueError("not_paused")
+    run.status = "running"
+    run.finished_at = None
+    for task in run.tasks:
+        if task.status == "paused":
+            task.status = "ready"
+            task.finished_at = None
+        if task.status == "ready" and not _has_pending_job(db, task.id):
+            enqueue_execute_task(db, task)
+    promote_ready_tasks(db, run.id)
+    db.add(
+        AuditEvent(
+            project_id=run.project_id,
+            actor_type="user",
+            actor_id="owner",
+            action="run.resumed",
+            entity_type="workflow_run",
+            entity_id=run.id,
+        )
+    )
+    return run
+
+
+def cancel_run(db: Session, run_id: str) -> WorkflowRun:
+    run = _load_run(db, run_id)
+    if not run:
+        raise ValueError("not_found")
+    if run.status in ("succeeded", "cancelled"):
+        raise ValueError("not_cancellable")
+    run.status = "cancelled"
+    run.finished_at = _utcnow()
+    for task in run.tasks:
+        if task.status not in ("passed", "cancelled"):
+            task.status = "cancelled"
+            task.finished_at = _utcnow()
+            settle_task(db, task)
+    _cancel_jobs(db, run_id=run.id)
+    project = db.get(Project, run.project_id)
+    if project and project.status == "building":
+        project.status = "planned"
+    db.add(
+        AuditEvent(
+            project_id=run.project_id,
+            actor_type="user",
+            actor_id="owner",
+            action="run.cancelled",
+            entity_type="workflow_run",
+            entity_id=run.id,
+        )
+    )
+    return run
+
+
+def cancel_task(db: Session, task_id: str) -> Task:
+    task = db.get(Task, task_id)
+    if not task:
+        raise ValueError("not_found")
+    if task.status in ("passed", "cancelled"):
+        raise ValueError("not_cancellable")
+    task.status = "cancelled"
+    task.finished_at = _utcnow()
+    settle_task(db, task)
+    _cancel_jobs(db, task_id=task.id)
+    run = _load_run(db, task.run_id)
+    if run:
+        refresh_run_status(db, run)
+    return task
+
+
+def add_task_instruction(db: Session, task_id: str, instruction: str) -> Task:
+    task = db.get(Task, task_id)
+    if not task:
+        raise ValueError("not_found")
+    text = instruction.strip()
+    if not text:
+        raise ValueError("empty_instruction")
+    run = db.get(WorkflowRun, task.run_id)
+    if not run or run.status in ("cancelled", "succeeded"):
+        raise ValueError("run_closed")
+    if task.status == "passed":
+        raise ValueError("already_passed")
+    task.instruction = text[:4000]
+    task.status = "ready"
+    task.finished_at = None
+    task.last_error = None
+    if run.status == "paused":
+        pass
+    elif not _has_pending_job(db, task.id):
+        enqueue_execute_task(db, task)
+        run.status = "running"
+        run.finished_at = None
+    return task
+
+
+def restart_from_checkpoint(db: Session, task_id: str, *, reset_retries: bool = False) -> Task:
+    task = db.get(Task, task_id)
+    if not task:
+        raise ValueError("not_found")
+    if not task.checkpoint_id:
+        raise ValueError("no_checkpoint")
+    run = db.get(WorkflowRun, task.run_id)
+    if not run or run.status in ("cancelled", "succeeded"):
+        raise ValueError("run_closed")
+    if reset_retries:
+        task.retry_count = 0
+        task.error_repeat_count = 0
+    task.status = "ready"
+    task.finished_at = None
+    if run.status != "paused" and not _has_pending_job(db, task.id):
+        enqueue_execute_task(db, task)
+        run.status = "running"
+        run.finished_at = None
+    return task
+
+
+def set_task_priority(db: Session, task_id: str, priority: int) -> Task:
+    task = db.get(Task, task_id)
+    if not task:
+        raise ValueError("not_found")
+    jobs = db.scalars(
+        select(Job).where(Job.task_id == task.id, Job.status.in_(("pending", "running")))
+    ).all()
+    for job in jobs:
+        job.priority = priority
+    if task.status == "ready" and not jobs:
+        enqueue_execute_task(db, task, priority=priority)
+    return task
+
+
+def resume_stagnation(db: Session, task_id: str) -> None:
+    task = db.get(Task, task_id)
+    if not task:
+        return
+    task.status = "ready"
+    task.finished_at = None
+    task.error_repeat_count = 0
+    task.last_error_signature = None
+    run = db.get(WorkflowRun, task.run_id)
+    if run and run.status != "paused" and not _has_pending_job(db, task.id):
+        enqueue_execute_task(db, task)
+        run.status = "running"
+        run.finished_at = None
+
+
+def recover_interrupted_tasks(db: Session) -> int:
+    """After a worker restart, running tasks with no live job return to ready."""
+    recovered = 0
+    tasks = db.scalars(select(Task).where(Task.status == "running")).all()
+    for task in tasks:
+        run = db.get(WorkflowRun, task.run_id)
+        if not run or run.status in ("cancelled", "succeeded", "failed"):
+            continue
+        if _has_pending_job(db, task.id):
+            continue
+        task.status = "ready"
+        task.finished_at = None
+        if run.status != "paused":
+            enqueue_execute_task(db, task)
+        recovered += 1
+    return recovered

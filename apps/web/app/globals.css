@@ -783,6 +783,25 @@ label {
   margin-bottom: 1rem;
 }
 
+.factory-controls,
+.task-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.task-controls {
+  flex-direction: column;
+  align-items: stretch;
+  margin-top: 1rem;
+}
+
+.task-controls textarea,
+.task-controls input {
+  width: 100%;
+}
+
 .factory-timeline {
   list-style: none;
   margin: 0;

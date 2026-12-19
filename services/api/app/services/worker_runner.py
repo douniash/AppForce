@@ -4,11 +4,11 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.models.tables import Job
-from app.services.factory import execute_task_stub
+from app.models.tables import Job, Task, WorkflowRun
+from app.services.factory import enqueue_execute_task, execute_task_stub, recover_interrupted_tasks
 
 logger = logging.getLogger("appforge.worker")
 STALE_LOCK = timedelta(minutes=15)
@@ -39,12 +39,31 @@ def reclaim_stale_jobs(db: Session) -> int:
     return reclaimed
 
 
+def reclaim_abandoned_jobs(db: Session, worker_id: str) -> int:
+    """Requeue jobs left running by a previous worker process."""
+    rows = db.scalars(
+        select(Job).where(Job.status == "running", Job.locked_by.is_not(None), Job.locked_by != worker_id)
+    ).all()
+    reclaimed = 0
+    for job in rows:
+        job.status = "pending"
+        job.locked_by = None
+        job.locked_at = None
+        job.last_error = "requeued after worker restart"
+        reclaimed += 1
+    return reclaimed
+
+
 def claim_next_job(db: Session, worker_id: str) -> Job | None:
+    held_runs = select(WorkflowRun.id).where(
+        WorkflowRun.status.in_(("paused", "cancelled", "failed", "succeeded"))
+    )
     job = db.scalar(
         select(Job)
         .where(
             Job.status == "pending",
             Job.available_at <= _utcnow(),
+            or_(Job.run_id.is_(None), Job.run_id.notin_(held_runs)),
         )
         .order_by(Job.priority.desc(), Job.created_at)
         .with_for_update(skip_locked=True)
@@ -72,6 +91,18 @@ def process_job(db: Session, job: Job) -> None:
                 job.locked_by = None
                 job.locked_at = None
                 return
+            task = db.get(Task, task_id)
+            run = db.get(WorkflowRun, task.run_id) if task else None
+            if task and run and task.status == "ready" and run.status == "running":
+                pending = db.scalar(
+                    select(Job.id).where(
+                        Job.task_id == task.id,
+                        Job.kind == "execute_task",
+                        Job.status == "pending",
+                    )
+                )
+                if not pending:
+                    enqueue_execute_task(db, task)
         else:
             job.status = "failed"
             job.last_error = f"unsupported_job_kind:{job.kind}"
@@ -104,10 +135,15 @@ def poll_forever(db_factory, *, sleep_seconds: float = 2.0) -> None:
 
     worker_id = f"worker-{uuid.uuid4().hex[:8]}"
     logger.info("Worker %s polling jobs", worker_id)
+    started = False
     while True:
         db = db_factory()
         try:
             reclaimed = reclaim_stale_jobs(db)
+            if not started:
+                reclaimed += reclaim_abandoned_jobs(db, worker_id)
+                reclaimed += recover_interrupted_tasks(db)
+                started = True
             if reclaimed:
                 db.commit()
                 logger.warning("Requeued %s job(s) left by a stopped worker", reclaimed)

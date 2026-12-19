@@ -71,6 +71,8 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
   const [dockerOk, setDockerOk] = useState(false);
   const [selectedTask, setSelectedTask] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<Timeline | null>(null);
+  const [instruction, setInstruction] = useState("");
+  const [priority, setPriority] = useState("10");
   const retriedRun = useRef<string | null>(null);
 
   const load = useCallback(async () => {
@@ -143,6 +145,92 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
     }
   }
 
+  async function controlRun(action: "pause" | "resume" | "cancel") {
+    if (!active) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiPost<Run>(`/runs/${active.id}/${action}`, {});
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : `${action} failed`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openTimeline(taskId: string) {
+    setSelectedTask(taskId);
+    const row = await apiGet<Timeline>(`/tasks/${taskId}`);
+    setTimeline(row);
+  }
+
+  async function sendInstruction() {
+    if (!selectedTask || !instruction.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const row = await apiPost<Timeline>(`/tasks/${selectedTask}/instructions`, {
+        instruction: instruction.trim(),
+      });
+      setTimeline(row);
+      setInstruction("");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Instruction failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelSelectedTask() {
+    if (!selectedTask) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const row = await apiPost<Timeline>(`/tasks/${selectedTask}/cancel`, {});
+      setTimeline(row);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Cancel task failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function restartCheckpoint() {
+    if (!selectedTask) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const row = await apiPost<Timeline>(`/tasks/${selectedTask}/restart-checkpoint`, {
+        reset_retries: true,
+      });
+      setTimeline(row);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Restart failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function savePriority() {
+    if (!selectedTask) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const row = await apiPost<Timeline>(`/tasks/${selectedTask}/priority`, {
+        priority: Number(priority),
+      });
+      setTimeline(row);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Priority failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="card elevated factory-panel">
       <header className="factory-head">
@@ -163,6 +251,26 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
             {busy ? "Retrying…" : "Retry sandbox tasks"}
           </button>
         )}
+        {active && ["pending", "running", "blocked"].includes(active.status) && (
+          <div className="factory-controls">
+            <button type="button" className="secondary" onClick={() => void controlRun("pause")} disabled={busy}>
+              Pause
+            </button>
+            <button type="button" className="secondary" onClick={() => void controlRun("cancel")} disabled={busy}>
+              Cancel run
+            </button>
+          </div>
+        )}
+        {active?.status === "paused" && (
+          <div className="factory-controls">
+            <button type="button" onClick={() => void controlRun("resume")} disabled={busy}>
+              Resume
+            </button>
+            <button type="button" className="secondary" onClick={() => void controlRun("cancel")} disabled={busy}>
+              Cancel run
+            </button>
+          </div>
+        )}
       </header>
 
       {dockerMessage && (
@@ -175,11 +283,15 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
         <p className="factory-docker-hint pending">
           {active.open_gate === "merge"
             ? "Waiting for your merge approval. "
-            : "Waiting for your architecture approval. "}
+            : active.open_gate === "architecture"
+              ? "Waiting for your architecture approval. "
+              : "Waiting for your approval. "}
           <Link href="/approvals">Open Approvals</Link>
           {active.open_gate === "merge"
             ? " to accept or reject the code review."
-            : " to accept or reject the API contract."}
+            : active.open_gate === "architecture"
+              ? " to accept or reject the API contract."
+              : " to continue a blocked task."}
         </p>
       )}
 
@@ -200,8 +312,8 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
           </div>
           {active.status === "paused" && (
             <p className="factory-docker-hint pending">
-              A task is paused because the remaining budget cannot cover its reservation. Raise the
-              budget on the Cost panel to continue.
+              This run is paused. Resume continues ready tasks. If a task paused for budget, raise the
+              budget on the Cost panel first.
             </p>
           )}
           <ol className="factory-timeline">
@@ -211,10 +323,9 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
                   type="button"
                   className="factory-task-row task-open"
                   onClick={() => {
-                    setSelectedTask(task.id);
-                    void apiGet<Timeline>(`/tasks/${task.id}`)
-                      .then(setTimeline)
-                      .catch((e) => setError(e instanceof Error ? e.message : "Timeline failed"));
+                    void openTimeline(task.id).catch((e) =>
+                      setError(e instanceof Error ? e.message : "Timeline failed"),
+                    );
                   }}
                 >
                   <strong>{task.title}</strong>
@@ -270,6 +381,42 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
                   #{checkpoint.sequence} {checkpoint.git_sha ?? "no sha"}
                 </p>
               ))}
+              {timeline.status !== "passed" && timeline.status !== "cancelled" && (
+                <div className="task-controls">
+                  <label htmlFor="task-instruction">New instruction</label>
+                  <textarea
+                    id="task-instruction"
+                    rows={3}
+                    value={instruction}
+                    onChange={(e) => setInstruction(e.target.value)}
+                  />
+                  <div className="factory-controls">
+                    <button type="button" onClick={() => void sendInstruction()} disabled={busy || !instruction.trim()}>
+                      Send instruction
+                    </button>
+                    <button type="button" className="secondary" onClick={() => void restartCheckpoint()} disabled={busy}>
+                      Restart from checkpoint
+                    </button>
+                    <button type="button" className="secondary" onClick={() => void cancelSelectedTask()} disabled={busy}>
+                      Cancel task
+                    </button>
+                  </div>
+                  <label htmlFor="task-priority">Priority</label>
+                  <div className="factory-controls">
+                    <input
+                      id="task-priority"
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={priority}
+                      onChange={(e) => setPriority(e.target.value)}
+                    />
+                    <button type="button" className="secondary" onClick={() => void savePriority()} disabled={busy}>
+                      Set priority
+                    </button>
+                  </div>
+                </div>
+              )}
             </section>
           )}
           {active.pull_request_url && (
