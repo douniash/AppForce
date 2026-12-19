@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/api";
+import { formatCostDual } from "@/lib/format-cost";
 
 type Task = {
   id: string;
@@ -11,6 +12,34 @@ type Task = {
   agent_key: string;
   status: string;
   last_error: string | null;
+  reserved_eur?: number;
+  actual_eur?: number;
+};
+
+type Timeline = {
+  id: string;
+  title: string;
+  status: string;
+  agent_key: string;
+  duration_seconds: number | null;
+  reserved_eur: number;
+  actual_eur: number;
+  last_error: string | null;
+  tool_calls: {
+    id: string;
+    tool_name: string;
+    request: string | null;
+    result: string | null;
+    exit_code: number | null;
+  }[];
+  checkpoints: { id: string; git_sha: string | null; sequence: number }[];
+  artifacts: { id: string; type: string; title: string; body: string | null }[];
+  usage: {
+    model: string;
+    input_tokens: number;
+    output_tokens: number;
+    cost_eur: number;
+  }[];
 };
 
 type Run = {
@@ -23,6 +52,10 @@ type Run = {
   docker_available: boolean;
   open_gate?: string | null;
   pull_request_url?: string | null;
+  cost_actual_eur?: number;
+  cost_reserved_eur?: number;
+  budget_eur?: number;
+  limit_state?: string;
 };
 
 type Props = {
@@ -36,6 +69,8 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [dockerMessage, setDockerMessage] = useState<string | null>(null);
   const [dockerOk, setDockerOk] = useState(false);
+  const [selectedTask, setSelectedTask] = useState<string | null>(null);
+  const [timeline, setTimeline] = useState<Timeline | null>(null);
   const retriedRun = useRef<string | null>(null);
 
   const load = useCallback(async () => {
@@ -58,6 +93,15 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
 
   const active =
     runs.find((r) => ["pending", "running", "blocked", "paused"].includes(r.status)) ?? runs[0];
+
+  const limitLabel =
+    active?.limit_state === "exceeded"
+      ? "Limit exceeded"
+      : active?.limit_state === "approaching"
+        ? "Approaching limit"
+        : active?.limit_state === "notice"
+          ? "50% of budget used"
+          : null;
 
   const sandboxBlocked =
     active?.tasks.some(
@@ -147,19 +191,87 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
             <span className="chip">{active.status}</span>
             <span className="chip chip-soft">{active.template_key}</span>
             <span className="chip chip-soft">{active.progress_percent}%</span>
+            <span className="chip chip-soft">
+              Cost {formatCostDual(active.cost_actual_eur ?? 0)} · reserved{" "}
+              {formatCostDual(active.cost_reserved_eur ?? 0)}
+              {active.budget_eur ? ` · budget ${formatCostDual(active.budget_eur)}` : ""}
+            </span>
+            {limitLabel && <span className="chip chip-alert">{limitLabel}</span>}
           </div>
+          {active.status === "paused" && (
+            <p className="factory-docker-hint pending">
+              A task is paused because the remaining budget cannot cover its reservation. Raise the
+              budget on the Cost panel to continue.
+            </p>
+          )}
           <ol className="factory-timeline">
             {active.tasks.map((task) => (
               <li key={task.id} className={`factory-task status-${task.status}`}>
-                <div className="factory-task-row">
+                <button
+                  type="button"
+                  className="factory-task-row task-open"
+                  onClick={() => {
+                    setSelectedTask(task.id);
+                    void apiGet<Timeline>(`/tasks/${task.id}`)
+                      .then(setTimeline)
+                      .catch((e) => setError(e instanceof Error ? e.message : "Timeline failed"));
+                  }}
+                >
                   <strong>{task.title}</strong>
                   <span className="chip chip-soft">{task.agent_key}</span>
                   <span className="pill">{task.status}</span>
-                </div>
+                </button>
                 {task.last_error && <p className="error factory-task-error">{task.last_error}</p>}
               </li>
             ))}
           </ol>
+          {timeline && selectedTask === timeline.id && (
+            <section className="task-timeline card">
+              <h3>{timeline.title} timeline</h3>
+              <p className="muted">
+                {timeline.agent_key} · {timeline.status}
+                {timeline.duration_seconds != null ? ` · ${timeline.duration_seconds.toFixed(1)}s` : ""}
+                {` · cost ${formatCostDual(timeline.actual_eur)} · reserved ${formatCostDual(timeline.reserved_eur)}`}
+              </p>
+              {timeline.last_error && <p className="error">{timeline.last_error}</p>}
+              <h4>Model calls</h4>
+              {timeline.usage.length === 0 && <p className="muted">No model usage recorded for this task.</p>}
+              {timeline.usage.map((row, index) => (
+                <p key={`${row.model}-${index}`}>
+                  {row.model}: {row.input_tokens} in / {row.output_tokens} out · {formatCostDual(row.cost_eur)}
+                </p>
+              ))}
+              <h4>Tool calls</h4>
+              {timeline.tool_calls.length === 0 && <p className="muted">No tool calls stored for this task.</p>}
+              {timeline.tool_calls.map((call) => (
+                <details key={call.id}>
+                  <summary>
+                    {call.tool_name}
+                    {call.exit_code != null ? ` · exit ${call.exit_code}` : ""}
+                  </summary>
+                  {call.request && <pre>{call.request}</pre>}
+                  {call.result && <pre>{call.result}</pre>}
+                </details>
+              ))}
+              <h4>Tests and artifacts</h4>
+              {timeline.artifacts.length === 0 && <p className="muted">No artifacts for this task.</p>}
+              {timeline.artifacts.map((artifact) => (
+                <details key={artifact.id}>
+                  <summary>
+                    {artifact.type}: {artifact.title}
+                  </summary>
+                  {artifact.body && <pre>{artifact.body}</pre>}
+                </details>
+              ))}
+              <h4>Checkpoints</h4>
+              {timeline.checkpoints.length === 0 && <p className="muted">No checkpoint stored for this task.</p>}
+              {timeline.checkpoints.map((checkpoint) => (
+                <p key={checkpoint.id}>
+                  #{checkpoint.sequence} {checkpoint.git_sha ?? "no sha"}
+                </p>
+              ))}
+            </section>
+          )}
           {active.pull_request_url && (
             <p className="factory-docker-hint ok">
               Pull request into develop:{" "}

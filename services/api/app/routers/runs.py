@@ -49,6 +49,7 @@ def create_project_run(project_id: str, db: Session = Depends(get_db)) -> RunOut
             "no_approved_requirements": "Approve a requirements plan before starting the factory",
             "missing_profiles": "Project is missing stack profiles required by the template",
             "empty_template": "Workflow template has no tasks",
+            "platform_month_limit": "Platform AI cost this month reached the EUR 100 cap. New runs stay closed.",
         }
         status = 404 if code == "not_found" else 409 if code == "run_already_active" else 422
         raise HTTPException(

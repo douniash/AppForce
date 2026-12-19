@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -62,8 +63,8 @@ def _parse_review(raw: str) -> dict:
     return {"verdict": verdict, "summary": summary[:1200], "findings": findings[:8]}
 
 
-def _file_excerpts(project_id: str) -> str:
-    root = workspace_dir(project_id)
+def _file_excerpts(project_id: str, root: Path | None = None) -> str:
+    root = root or workspace_dir(project_id)
     chunks: list[str] = []
     for rel in _REVIEW_FILES:
         path = root / rel
@@ -126,6 +127,7 @@ def write_review(
     run: WorkflowRun,
     task: Task,
     feedback: str | None = None,
+    root: Path | None = None,
 ) -> dict:
     paths = _contract_paths_summary(db, project.id)
     system = (
@@ -138,7 +140,7 @@ def write_review(
         f"Project: {project.name}\n"
         f"Task: {task.key} — {task.title}\n\n"
         f"Approved API paths:\n{paths}\n\n"
-        f"Workspace files:\n{_file_excerpts(project.id)}\n\n"
+        f"Workspace files:\n{_file_excerpts(project.id, root)}\n\n"
         f"Recent artifacts:\n{_artifact_digest(db, run)}"
     )
     if feedback and feedback.strip():

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -68,6 +69,7 @@ def write_contract(
     project: Project,
     version: RequirementVersion,
     feedback: str | None = None,
+    root: Path | None = None,
 ) -> dict:
     prompt = db.scalar(
         select(AgentPromptVersion)
@@ -102,7 +104,7 @@ def write_contract(
             cache_write_tokens=int(usage.get("cache_write_tokens", 0)),
         )
     parsed = _parse_contract(raw)
-    root = workspace_dir(project.id)
+    root = root or workspace_dir(project.id)
     contract_path = root / "contracts" / "openapi.json"
     adr_path = root / "docs" / "adr" / "0001-api-contract.md"
     contract_path.parent.mkdir(parents=True, exist_ok=True)

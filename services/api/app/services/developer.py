@@ -35,14 +35,18 @@ _TASK_HINTS = {
         "No Postgres, no real PayPal/SendGrid. Keep main.py under 220 lines; almost no comments. "
         "Tests: pip install -r requirements.txt && pytest"
     ),
+    "integrate_fix": (
+        "A git merge stopped on conflict. Rewrite only the ownership files so every "
+        "conflict marker is gone and both sides keep the behavior the approved API needs. "
+        "Return the full file contents, not a patch."
+    ),
     "web_impl": (
-        "Write a dependency-free Node client under apps/web. "
-        "apps/web/package.json must have "
-        '{"name":"web","private":true,"scripts":{"test":"node --test"}}. '
-        "Put the client in apps/web/booking-client.js and "
-        "apps/web/booking-client.test.js using node:test. "
-        "Assert the client builds the approved paths (/sessions, /bookings, /admin/sessions). "
-        "Do not add dependencies. npm test must pass with no npm install."
+        "Write a small Next.js app under apps/web. "
+        "apps/web/package.json must include next, react, react-dom, typescript, @types/react, and @types/node, and scripts "
+        '{"test":"node --test","build":"next build"}. '
+        "Add apps/web/next.config.js with experimental.cpus set to 1, apps/web/app/layout.tsx, apps/web/app/page.tsx with a booking form for the approved API, "
+        "and apps/web/booking.test.js using node:test that asserts the page or client uses /sessions and /bookings. "
+        "Keep the app small. The sandbox runs npm install, npm test, and npm run build."
     ),
 }
 
@@ -167,6 +171,7 @@ def write_implementation(
     project: Project,
     task: Task,
     feedback: str | None = None,
+    root: Path | None = None,
 ) -> str:
     hint = _TASK_HINTS.get(task.key)
     if not hint:
@@ -237,7 +242,7 @@ def write_implementation(
         else:
             raise parse_error from exc
     files = files[:file_cap]
-    root = workspace_dir(project.id)
+    root = root or workspace_dir(project.id)
     written: list[str] = []
     for item in files[:file_cap]:
         if not isinstance(item, dict):

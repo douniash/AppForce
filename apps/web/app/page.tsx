@@ -109,9 +109,10 @@ export default async function DashboardPage() {
           <div className="label">Pending approvals</div>
           <div className="value">{approvals}</div>
         </div>
-        <div className="card stat">
+        <div className={`card stat${cost >= 100 ? " stat-alert" : ""}`}>
           <div className="label">AI cost (month)</div>
           <div className="value">{formatCostDual(cost)}</div>
+          {cost >= 100 && <p className="muted">Platform warning: monthly AI cost reached €100.</p>}
         </div>
       </div>
       {status && (

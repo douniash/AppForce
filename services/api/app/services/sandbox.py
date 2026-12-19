@@ -44,16 +44,26 @@ def _write_if_missing(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
 
 
-def prepare_workspace(project_id: str, task_key: str) -> tuple[str, str, list[list[str]]]:
+def prepare_workspace(
+    project_id: str, task_key: str, root: Path | None = None
+) -> tuple[str, str, list[list[str]]]:
     """Return image, container workdir, and argv list. Scaffold only files that are absent."""
-    root = workspace_dir(project_id)
+    root = root or workspace_dir(project_id)
     if task_key in ("web_impl", "qa_web"):
         _write_if_missing(
             root / "apps" / "web" / "package.json",
             '{\n  "name": "web",\n  "private": true,\n'
-            '  "scripts": { "test": "node -e \\"console.log(\'web sandbox ok\')\\"" }\n}\n',
+            '  "scripts": { "test": "node -e \\"console.log(\'web sandbox ok\')\\"", "build": "node -e \\"console.log(\'web build ok\')\\"" }\n}\n',
         )
-        return "node:22", "/workspace/apps/web", [["npm", "test"]]
+        commands: list[list[str]] = []
+        package = root / "apps" / "web" / "package.json"
+        text = package.read_text(encoding="utf-8") if package.is_file() else ""
+        if '"dependencies"' in text or (root / "apps" / "web" / "package-lock.json").is_file():
+            commands.append(["npm", "install"])
+        commands.append(["npm", "test"])
+        if '"build"' in text:
+            commands.append(["npm", "run", "build"])
+        return "node:22", "/workspace/apps/web", commands
 
     if task_key == "database":
         _write_if_missing(root / "db" / "requirements.txt", "pytest==8.3.4\n")
@@ -84,6 +94,7 @@ def run_commands(
     workdir: str,
     commands: list[list[str]],
     timeout_seconds: int = 900,
+    host_root: Path | None = None,
 ) -> SandboxResult:
     """Run the sequence in one container so installs survive into the test command."""
     script = " && ".join(shlex.join(command) for command in commands)
@@ -93,6 +104,7 @@ def run_commands(
         workdir=workdir,
         command=["sh", "-c", script],
         timeout_seconds=timeout_seconds,
+        host_root=host_root,
     )
 
 
@@ -103,11 +115,12 @@ def run_command(
     workdir: str,
     command: list[str],
     timeout_seconds: int = 900,
+    host_root: Path | None = None,
 ) -> SandboxResult:
     exe = docker_executable()
     if not exe:
         raise RuntimeError("sandbox_unavailable: Docker CLI not installed")
-    host_workspace = workspace_dir(project_id)
+    host_workspace = host_root or workspace_dir(project_id)
     argv = [
         exe,
         "run",
@@ -117,6 +130,8 @@ def run_command(
         f"--pids-limit={_PIDS}",
         "-e",
         "CI=true",
+        "-e",
+        "NEXT_TELEMETRY_DISABLED=1",
         "-v",
         f"{host_workspace}:/workspace",
         "-w",

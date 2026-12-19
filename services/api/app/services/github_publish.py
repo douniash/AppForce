@@ -252,24 +252,37 @@ def publish_run_pull_request(db: Session, run: WorkflowRun) -> RepositoryBinding
         _git(local, ["push", "-u", "origin", "develop"])
         _gh(["repo", "edit", f"{owner}/{repo}", "--default-branch", "develop"])
 
-    branch = f"run/{run.id[:8]}"
+    from app.services.worktree import integration_branch
+
+    branch = integration_branch(run)
+    present = subprocess.run(
+        ["git", "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"],
+        cwd=local,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if present.returncode != 0:
+        branch = f"run/{run.id[:8]}"
+        _assert_not_protected(branch)
+        _git(local, ["checkout", "-B", branch, "develop"])
+        _copy_workspace(project.id, local)
+        _git(local, ["add", "-A"])
+        if _git(local, ["status", "--porcelain"]):
+            _git(
+                local,
+                [
+                    "-c",
+                    "user.name=AppForge factory",
+                    "-c",
+                    "user.email=noreply@users.noreply.github.com",
+                    "commit",
+                    "-m",
+                    f"Add factory implementation\n\nRun: {run.id}",
+                ],
+            )
     _assert_not_protected(branch)
-    _git(local, ["checkout", "-B", branch, "develop"])
-    _copy_workspace(project.id, local)
-    _git(local, ["add", "-A"])
-    if _git(local, ["status", "--porcelain"]):
-        _git(
-            local,
-            [
-                "-c",
-                "user.name=AppForge factory",
-                "-c",
-                "user.email=noreply@users.noreply.github.com",
-                "commit",
-                "-m",
-                f"Add factory implementation\n\nRun: {run.id}",
-            ],
-        )
     _git(local, ["push", "-u", "origin", branch])
 
     existing = _gh(

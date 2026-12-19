@@ -8,7 +8,12 @@ from app.models.tables import AuditEvent, Project, ProjectProfile, StackProfile,
 from app.schemas.common import error_dict
 from app.schemas.cost import ProjectCostOut, UsageRecordOut
 from app.schemas.projects import BudgetPatch, ProjectCreate, ProjectOut, ProjectProfileOut
-from app.services.cost import project_cost_totals
+from app.services.cost import (
+    cost_breakdown,
+    project_budget_snapshot,
+    project_cost_totals,
+    resume_budget_paused_tasks,
+)
 from app.services.inbox import involvement_counts_for_projects, open_approval_counts
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -150,11 +155,9 @@ def get_project_cost(project_id: str, db: Session = Depends(get_db)) -> ProjectC
     project = db.get(Project, project_id)
     if not project:
         raise HTTPException(status_code=404, detail=error_dict("not_found", "Project not found"))
-    totals = project_cost_totals(db, project_id)
-    budget = float(project.budget_eur)
-    actual_month = totals["cost_month_eur"]
-    remaining = max(0.0, budget - actual_month)
-    percent = round((actual_month / budget) * 100, 1) if budget > 0 else 0.0
+    snap = project_budget_snapshot(db, project)
+    breakdown = cost_breakdown(db, project_id)
+    actual_month = float(snap["actual_month_eur"])
     recent_rows = db.scalars(
         select(UsageRecord)
         .where(UsageRecord.project_id == project_id)
@@ -163,12 +166,16 @@ def get_project_cost(project_id: str, db: Session = Depends(get_db)) -> ProjectC
     ).all()
     return ProjectCostOut(
         project_id=project_id,
-        budget_eur=budget,
-        actual_eur=totals["cost_actual_eur"],
+        budget_eur=float(snap["budget_eur"]),
+        reserved_eur=float(snap["reserved_eur"]),
+        actual_eur=float(snap["actual_eur"]),
         actual_month_eur=actual_month,
-        remaining_eur=remaining,
-        percent_of_budget=percent,
+        remaining_eur=float(snap["remaining_eur"]),
+        percent_of_budget=float(snap["percent_of_budget"]),
+        limit_state=str(snap["limit_state"]),
         estimated_usd_month=round(actual_month / settings.usd_to_eur, 4),
+        by_agent=breakdown["by_agent"],
+        by_model=breakdown["by_model"],
         recent=[UsageRecordOut.model_validate(r) for r in recent_rows],
     )
 
@@ -202,7 +209,31 @@ def patch_budget(
     )
     if not project:
         raise HTTPException(status_code=404, detail=error_dict("not_found", "Project not found"))
+    snap = project_budget_snapshot(db, project)
+    floor = float(snap["actual_eur"]) + float(snap["reserved_eur"])
+    if body.budget_eur < floor:
+        raise HTTPException(
+            status_code=409,
+            detail=error_dict(
+                "budget_below_spend",
+                f"Budget cannot go below spent plus reserved EUR {floor:.2f}",
+            ),
+        )
+    previous = float(project.budget_eur)
     project.budget_eur = body.budget_eur
+    db.add(
+        AuditEvent(
+            project_id=project.id,
+            actor_type="user",
+            actor_id="owner",
+            action="project.budget_updated",
+            entity_type="project",
+            entity_id=project.id,
+            payload_redacted={"from_eur": previous, "to_eur": body.budget_eur},
+        )
+    )
+    if body.budget_eur > previous:
+        resume_budget_paused_tasks(db, project.id)
     db.commit()
     db.refresh(project)
     costs = project_cost_totals(db, project.id)

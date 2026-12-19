@@ -19,6 +19,8 @@ from app.models.tables import (
     WorkflowRun,
     WorkflowTemplate,
 )
+from app.services.cost import notify_once, platform_cost_month, reserve_task, settle_task
+from app.config import settings
 from app.services.architect import write_contract
 from app.services import gateway
 from app.services.developer import write_implementation
@@ -26,6 +28,14 @@ from app.services.docker_status import docker_available
 from app.services.github_publish import PublishError, publish_run_pull_request
 from app.services.reviewer import write_review
 from app.services.sandbox import SandboxResult, prepare_workspace, run_commands
+from app.services.worktree import (
+    IntegrationConflict,
+    WorktreeError,
+    commit_task,
+    integrate_run,
+    prepare_conflict_worktree,
+    prepare_task_worktree,
+)
 
 ACTIVE_RUN_STATUSES = ("pending", "running", "paused", "blocked")
 TERMINAL_TASK_STATUSES = ("passed", "cancelled")
@@ -108,6 +118,10 @@ def refresh_run_status(db: Session, run: WorkflowRun) -> None:
         return
     if any(t.status == "blocked" for t in tasks):
         run.status = "blocked"
+        return
+    if any(t.status == "paused" for t in tasks):
+        run.status = "paused"
+        run.finished_at = None
         return
     if _gated_task_keys(db, run):
         run.status = "blocked"
@@ -192,6 +206,8 @@ def start_run(db: Session, project_id: str, *, template_key: str = "new_web_api"
     )
     if not project:
         raise ValueError("not_found")
+    if platform_cost_month(db) >= settings.monthly_platform_warn_eur:
+        raise ValueError("platform_month_limit")
     if project.status not in ("planned", "building"):
         raise ValueError("project_not_planned")
     active = db.scalar(
@@ -303,6 +319,15 @@ def run_to_dict(db: Session, run: WorkflowRun) -> dict:
     available, _ = docker_available()
     tasks = sorted(run.tasks, key=lambda t: t.sort_order)
     binding = db.get(RepositoryBinding, run.project_id)
+    project = db.get(Project, run.project_id)
+    limit = "ok"
+    budget = float(project.budget_eur) if project else 0.0
+    if project:
+        from app.services.cost import project_budget_snapshot
+
+        snap = project_budget_snapshot(db, project)
+        limit = str(snap["limit_state"])
+        budget = float(snap["budget_eur"])
     return {
         "id": run.id,
         "project_id": run.project_id,
@@ -317,6 +342,16 @@ def run_to_dict(db: Session, run: WorkflowRun) -> dict:
         "docker_available": available,
         "open_gate": _open_gate_type(db, run),
         "pull_request_url": binding.pull_request_url if binding else None,
+        "cost_actual_eur": float(sum(float(item.actual_eur or 0) for item in tasks)),
+        "cost_reserved_eur": float(
+            sum(
+                float(item.reserved_eur or 0)
+                for item in tasks
+                if item.status in ("running", "blocked")
+            )
+        ),
+        "budget_eur": budget,
+        "limit_state": limit,
     }
 
 
@@ -353,6 +388,13 @@ def on_task_finished(db: Session, task_id: str) -> None:
     run = _load_run(db, task.run_id)
     if not run:
         return
+    if task.key == "integrate_fix" and task.status == "passed":
+        review = next((item for item in run.tasks if item.key == "review"), None)
+        if review and review.status == "blocked" and "Integration conflict" in (review.last_error or ""):
+            review.status = "ready"
+            review.finished_at = None
+            if not _has_pending_job(db, review.id):
+                enqueue_execute_task(db, review)
     refresh_run_status(db, run)
     promote_ready_tasks(db, run.id)
     _apply_approval_hold(db, run)
@@ -417,6 +459,16 @@ def _record_sandbox_result(db: Session, run: WorkflowRun, task: Task, result: Sa
             body=body[:200_000],
         )
     )
+    from app.services.timeline import record_tool_call
+
+    record_tool_call(
+        db,
+        task_id=task.id,
+        tool_name="run_sandbox",
+        request=f"{result.image} {command}",
+        result=body[:4000],
+        exit_code=result.exit_code,
+    )
 
 
 def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: str | None = None) -> None:
@@ -439,8 +491,20 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: st
         )
         return
 
+    project = db.get(Project, run.project_id)
+    work_root = None
+    if task.agent_key in ("developer", "qa") and project:
+        try:
+            work_root = prepare_task_worktree(db, project, run, task)
+        except WorktreeError as exc:
+            task.status = "failed"
+            task.last_error = str(exc)[:2000]
+            task.finished_at = _utcnow()
+            run.status = "failed"
+            run.finished_at = _utcnow()
+            return
+
     if task.agent_key == "developer":
-        project = db.get(Project, run.project_id)
         if not project:
             task.status = "failed"
             task.last_error = "Project not found"
@@ -448,7 +512,9 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: st
             run.status = "failed"
             return
         try:
-            summary = write_implementation(db, project=project, task=task, feedback=feedback)
+            summary = write_implementation(
+                db, project=project, task=task, feedback=feedback, root=work_root
+            )
         except (gateway.GatewayError, ValueError, json.JSONDecodeError) as exc:
             message = exc.message if isinstance(exc, gateway.GatewayError) else str(exc)
             task.status = "failed"
@@ -468,29 +534,52 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: st
             )
         )
 
-    image, workdir, commands = prepare_workspace(run.project_id, task.key)
-    try:
-        result = run_commands(
-            project_id=run.project_id,
-            image=image,
-            workdir=workdir,
-            commands=commands,
-        )
-    except RuntimeError as exc:
-        task.status = "blocked"
-        task.last_error = str(exc)
-        task.finished_at = _utcnow()
-        run.status = "blocked"
-        return
-    _record_sandbox_result(db, run, task, result)
-    if result.exit_code != 0:
-        detail = (result.stderr or result.stdout or "sandbox command failed").strip()
-        task.status = "failed"
-        task.last_error = detail[:2000]
-        task.finished_at = _utcnow()
-        run.status = "failed"
-        run.finished_at = _utcnow()
-        return
+    if task.key == "integrate_fix":
+        try:
+            _run_profile_tests(db, run, task, work_root)
+        except (WorktreeError, RuntimeError) as exc:
+            task.status = "failed"
+            task.last_error = str(exc)[:2000]
+            task.finished_at = _utcnow()
+            run.status = "failed"
+            run.finished_at = _utcnow()
+            return
+    else:
+        image, workdir, commands = prepare_workspace(run.project_id, task.key, work_root)
+        try:
+            result = run_commands(
+                project_id=run.project_id,
+                image=image,
+                workdir=workdir,
+                commands=commands,
+                host_root=work_root,
+            )
+        except RuntimeError as exc:
+            task.status = "blocked"
+            task.last_error = str(exc)
+            task.finished_at = _utcnow()
+            run.status = "blocked"
+            return
+        _record_sandbox_result(db, run, task, result)
+        if result.exit_code != 0:
+            detail = (result.stderr or result.stdout or "sandbox command failed").strip()
+            task.status = "failed"
+            task.last_error = detail[:2000]
+            task.finished_at = _utcnow()
+            run.status = "failed"
+            run.finished_at = _utcnow()
+            return
+
+    if work_root is not None:
+        try:
+            commit_task(work_root, task)
+        except WorktreeError as exc:
+            task.status = "failed"
+            task.last_error = str(exc)[:2000]
+            task.finished_at = _utcnow()
+            run.status = "failed"
+            run.finished_at = _utcnow()
+            return
 
     task.status = "passed"
     task.finished_at = _utcnow()
@@ -563,8 +652,10 @@ def _run_architect_task(db: Session, run: WorkflowRun, task: Task, *, feedback: 
         run.finished_at = _utcnow()
         return
     try:
-        contract = write_contract(db, project=project, version=version, feedback=feedback)
-    except (gateway.GatewayError, ValueError, json.JSONDecodeError) as exc:
+        root = prepare_task_worktree(db, project, run, task)
+        contract = write_contract(db, project=project, version=version, feedback=feedback, root=root)
+        commit_task(root, task)
+    except (gateway.GatewayError, ValueError, json.JSONDecodeError, WorktreeError) as exc:
         message = exc.message if isinstance(exc, gateway.GatewayError) else str(exc)
         task.status = "failed"
         task.last_error = message[:2000]
@@ -611,6 +702,13 @@ def _run_architect_task(db: Session, run: WorkflowRun, task: Task, *, feedback: 
                 notes=contract["summary"],
             )
         )
+        notify_once(
+            db,
+            project_id=run.project_id,
+            type=f"approval.architecture.{task.id[:8]}",
+            title="Architecture approval needed",
+            body="The API contract is waiting for your approval.",
+        )
     db.add(
         AuditEvent(
             project_id=run.project_id,
@@ -627,6 +725,80 @@ def _run_architect_task(db: Session, run: WorkflowRun, task: Task, *, feedback: 
     on_task_finished(db, task.id)
 
 
+def _run_profile_tests(db: Session, run: WorkflowRun, task: Task, root) -> None:
+    """Run each profile test command on the integrated tree before review."""
+    for key in ("database", "api_impl", "web_impl"):
+        image, workdir, commands = prepare_workspace(run.project_id, key, root)
+        result = run_commands(
+            project_id=run.project_id,
+            image=image,
+            workdir=workdir,
+            commands=commands,
+            host_root=root,
+        )
+        _record_sandbox_result(db, run, task, result)
+        if result.exit_code != 0:
+            detail = (result.stderr or result.stdout or f"{key} tests failed").strip()
+            raise WorktreeError(f"{key} tests failed: {detail[:500]}")
+
+
+def _open_conflict_task(
+    db: Session,
+    project: Project,
+    run: WorkflowRun,
+    review: Task,
+    conflict: IntegrationConflict,
+) -> None:
+    """Stop integration and open a developer task limited to the conflicting files."""
+    fix = next((item for item in run.tasks if item.key == "integrate_fix"), None)
+    if fix is None:
+        fix = Task(
+            run_id=run.id,
+            key="integrate_fix",
+            title=f"Resolve conflict in {conflict.task_key}",
+            agent_key="developer",
+            status="ready",
+            ownership_globs=list(conflict.files),
+            sort_order=max((item.sort_order for item in run.tasks), default=0) + 1,
+        )
+        db.add(fix)
+        db.flush()
+        run.tasks.append(fix)
+    else:
+        fix.title = f"Resolve conflict in {conflict.task_key}"
+        fix.ownership_globs = list(conflict.files)
+        fix.status = "ready"
+        fix.finished_at = None
+        fix.last_error = str(conflict)[:2000]
+    try:
+        prepare_conflict_worktree(db, project, run, fix, conflict.task_key)
+    except WorktreeError as exc:
+        review.status = "failed"
+        review.last_error = str(exc)[:2000]
+        review.finished_at = _utcnow()
+        run.status = "failed"
+        run.finished_at = _utcnow()
+        return
+    if not _has_pending_job(db, fix.id):
+        enqueue_execute_task(db, fix)
+    review.status = "blocked"
+    review.last_error = str(conflict)[:2000]
+    review.finished_at = None
+    run.status = "blocked"
+    run.finished_at = None
+    db.add(
+        AuditEvent(
+            project_id=run.project_id,
+            actor_type="engine",
+            actor_id="integrator",
+            action="integrate.conflict",
+            entity_type="task",
+            entity_id=fix.id,
+            payload_redacted={"task_key": conflict.task_key, "files": conflict.files},
+        )
+    )
+
+
 def _run_reviewer_task(db: Session, run: WorkflowRun, task: Task, *, feedback: str | None) -> None:
     project = db.get(Project, run.project_id)
     if not project:
@@ -637,8 +809,15 @@ def _run_reviewer_task(db: Session, run: WorkflowRun, task: Task, *, feedback: s
         run.finished_at = _utcnow()
         return
     try:
-        review = write_review(db, project=project, run=run, task=task, feedback=feedback)
-    except (gateway.GatewayError, ValueError, json.JSONDecodeError) as exc:
+        integrated = integrate_run(db, project, run)
+        _run_profile_tests(db, run, task, integrated)
+        review = write_review(
+            db, project=project, run=run, task=task, feedback=feedback, root=integrated
+        )
+    except IntegrationConflict as exc:
+        _open_conflict_task(db, project, run, task, exc)
+        return
+    except (gateway.GatewayError, ValueError, json.JSONDecodeError, WorktreeError, RuntimeError) as exc:
         message = exc.message if isinstance(exc, gateway.GatewayError) else str(exc)
         task.status = "failed"
         task.last_error = message[:2000]
@@ -658,7 +837,8 @@ def _run_reviewer_task(db: Session, run: WorkflowRun, task: Task, *, feedback: s
         )
     )
     try:
-        publish_run_pull_request(db, run)
+        binding = publish_run_pull_request(db, run)
+        pr_url = binding.pull_request_url
     except PublishError as exc:
         task.status = "failed"
         task.last_error = str(exc)[:2000]
@@ -684,6 +864,13 @@ def _run_reviewer_task(db: Session, run: WorkflowRun, task: Task, *, feedback: s
                 status="open",
                 notes=f"{review['verdict']}: {review['summary']}"[:2000],
             )
+        )
+        notify_once(
+            db,
+            project_id=run.project_id,
+            type=f"approval.merge.{task.id[:8]}",
+            title="Merge approval needed",
+            body=f"Code review is waiting. Pull request: {pr_url or 'opened into develop'}.",
         )
 
     db.add(
@@ -716,6 +903,14 @@ def execute_task_stub(db: Session, task_id: str) -> bool:
     if not run:
         return True
 
+    project = db.get(Project, run.project_id)
+    if project and not reserve_task(db, project, task):
+        task.status = "paused"
+        task.finished_at = None
+        run.status = "paused"
+        run.finished_at = None
+        return True
+
     feedback = task.last_error
     task.status = "running"
     task.started_at = task.started_at or _utcnow()
@@ -723,17 +918,39 @@ def execute_task_stub(db: Session, task_id: str) -> bool:
 
     if task.agent_key in SANDBOX_AGENT_KEYS:
         _run_sandbox_task(db, run, task, feedback=feedback)
-        return True
-
-    if task.agent_key == "architect":
+    elif task.agent_key == "architect":
         _run_architect_task(db, run, task, feedback=feedback)
-        return True
-
-    if task.agent_key == "reviewer":
+    elif task.agent_key == "reviewer":
         _run_reviewer_task(db, run, task, feedback=feedback)
-        return True
+    else:
+        task.status = "passed"
+        task.finished_at = _utcnow()
+        on_task_finished(db, task.id)
 
-    task.status = "passed"
-    task.finished_at = _utcnow()
-    on_task_finished(db, task.id)
+    if task.status in ("passed", "failed", "cancelled"):
+        settle_task(db, task)
+    if task.status == "failed":
+        notify_once(
+            db,
+            project_id=run.project_id,
+            type=f"task.failed.{task.id[:8]}",
+            title=f"Task failed: {task.key}",
+            body=(task.last_error or "The task failed.")[:500],
+        )
+    elif task.status == "blocked":
+        notify_once(
+            db,
+            project_id=run.project_id,
+            type=f"task.blocked.{task.id[:8]}",
+            title=f"Task blocked: {task.key}",
+            body=(task.last_error or "The task is blocked.")[:500],
+        )
+    elif task.status == "paused":
+        notify_once(
+            db,
+            project_id=run.project_id,
+            type=f"task.paused.{task.id[:8]}",
+            title=f"Task paused: {task.key}",
+            body=(task.last_error or "The task is paused.")[:500],
+        )
     return True

@@ -12,6 +12,8 @@ class TaskOut(BaseModel):
     ownership_globs: list[str]
     sort_order: int
     last_error: str | None
+    reserved_eur: float = 0.0
+    actual_eur: float = 0.0
     started_at: datetime | None
     finished_at: datetime | None
 
@@ -32,6 +34,10 @@ class RunOut(BaseModel):
     docker_available: bool
     open_gate: str | None = None
     pull_request_url: str | None = None
+    cost_actual_eur: float = 0.0
+    cost_reserved_eur: float = 0.0
+    budget_eur: float = 0.0
+    limit_state: str = "ok"
 
     model_config = {"from_attributes": True}
 
