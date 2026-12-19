@@ -1,0 +1,13 @@
+{
+  "key": "web-next",
+  "task_keys": ["web_impl", "qa_web"],
+  "image": "node:22",
+  "workdir": "/workspace/apps/web",
+  "package_path": "apps/web/package.json",
+  "scaffold_files": ["apps/web/package.json"],
+  "commands": {
+    "install_if_dependencies_or_lock": ["npm", "install"],
+    "test": ["npm", "test"],
+    "build_if_script": ["npm", "run", "build"]
+  }
+}

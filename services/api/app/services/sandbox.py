@@ -11,15 +11,18 @@ from pathlib import Path
 import subprocess
 
 from app.services.docker_status import docker_env, docker_executable
+from app.services.profile_catalog import load_profile, profile_for_task, scaffold_text
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]  # services/api/app/services -> repo root
 WORKSPACES_ROOT = _REPO_ROOT / "data" / "workspaces"
-MOBILE_DOCKERFILE = _REPO_ROOT / "sandboxes" / "mobile-maui" / "Dockerfile"
-MOBILE_IMAGE = "appforge-mobile-maui:8.0"
-_MOBILE_TFM = {
-    "android": "net8.0-android",
-    "windows": "net8.0-windows",
-}
+
+
+def _mobile_profile() -> dict:
+    return load_profile("mobile-maui")
+
+
+MOBILE_DOCKERFILE = _REPO_ROOT / _mobile_profile()["dockerfile"]
+MOBILE_IMAGE = _mobile_profile()["image"]
 
 # Below the spec ceiling (4 CPU / 8 GB) so a first pull does not starve the host.
 _CPUS = "2"
@@ -86,10 +89,7 @@ def scaffold_mobile_project(root: Path, target: str | None) -> None:
     image = ensure_mobile_image()
     mobile_root.mkdir(parents=True, exist_ok=True)
     tfm = mobile_tfm(target)
-    script = (
-        "dotnet new maui -n MobileApp -o /workspace/apps/mobile --force && "
-        "dotnet new xunit -n MobileApp.Tests -o /workspace/apps/mobile/MobileApp.Tests --force"
-    )
+    script = _mobile_profile()["scaffold_command"]
     result = run_command(
         project_id="mobile-scaffold",
         image=image,
@@ -124,9 +124,10 @@ def scaffold_mobile_project(root: Path, target: str | None) -> None:
 
 def mobile_tfm(target: str | None) -> str:
     key = (target or "android").strip().lower()
-    if key not in _MOBILE_TFM:
+    targets = _mobile_profile()["targets"]
+    if key not in targets:
         raise RuntimeError(f"Unsupported mobile target: {target}")
-    return _MOBILE_TFM[key]
+    return targets[key]
 
 
 def prepare_workspace(
@@ -138,23 +139,24 @@ def prepare_workspace(
 ) -> tuple[str, str, list[list[str]]]:
     """Return image, container workdir, and argv list. Scaffold only files that are absent."""
     root = root or workspace_dir(project_id)
-    if task_key in ("web_impl", "qa_web"):
-        _write_if_missing(
-            root / "apps" / "web" / "package.json",
-            '{\n  "name": "web",\n  "private": true,\n'
-            '  "scripts": { "test": "node -e \\"console.log(\'web sandbox ok\')\\"", "build": "node -e \\"console.log(\'web build ok\')\\"" }\n}\n',
-        )
-        commands: list[list[str]] = []
-        package = root / "apps" / "web" / "package.json"
-        text = package.read_text(encoding="utf-8") if package.is_file() else ""
-        if '"dependencies"' in text or (root / "apps" / "web" / "package-lock.json").is_file():
-            commands.append(["npm", "install"])
-        commands.append(["npm", "test"])
-        if '"build"' in text:
-            commands.append(["npm", "run", "build"])
-        return "node:22", "/workspace/apps/web", commands
+    profile_key, task_spec = profile_for_task(task_key)
+    profile = load_profile(profile_key)
 
-    if task_key in ("mobile_impl", "qa_mobile"):
+    if profile_key == "web-next":
+        for relative in profile["scaffold_files"]:
+            _write_if_missing(root / relative, scaffold_text(profile_key, relative))
+        commands: list[list[str]] = []
+        package = root / profile["package_path"]
+        text = package.read_text(encoding="utf-8") if package.is_file() else ""
+        rules = profile["commands"]
+        if '"dependencies"' in text or (root / "apps" / "web" / "package-lock.json").is_file():
+            commands.append(list(rules["install_if_dependencies_or_lock"]))
+        commands.append(list(rules["test"]))
+        if '"build"' in text:
+            commands.append(list(rules["build_if_script"]))
+        return profile["image"], profile["workdir"], commands
+
+    if profile_key == "mobile-maui":
         tfm = mobile_tfm(mobile_target)
         mobile_root = root / "apps" / "mobile"
         projects = sorted(mobile_root.rglob("*.csproj")) if mobile_root.is_dir() else []
@@ -166,32 +168,28 @@ def prepare_workspace(
         )
         test_project = next((path for path in projects if "test" in path.name.lower()), None)
         app_file = app_project.relative_to(root).as_posix()
-        commands = [["dotnet", "restore", app_file]]
+        templates = profile["commands"]
+        commands = [_fill_command(templates["restore"], app=app_file, tfm=tfm)]
         if test_project is not None:
-            commands.append(["dotnet", "test", test_project.relative_to(root).as_posix(), "--nologo"])
-        commands.append(["dotnet", "build", app_file, "-f", tfm, "--no-restore"])
-        return ensure_mobile_image(), "/workspace", commands
+            commands.append(
+                _fill_command(
+                    templates["test"],
+                    app=app_file,
+                    test=test_project.relative_to(root).as_posix(),
+                    tfm=tfm,
+                )
+            )
+        commands.append(_fill_command(templates["build"], app=app_file, tfm=tfm))
+        return ensure_mobile_image(), profile["workdir"], commands
 
-    if task_key == "database":
-        _write_if_missing(root / "db" / "requirements.txt", "pytest==8.3.4\n")
-        _write_if_missing(
-            root / "db" / "test_schema.py",
-            "def test_schema_placeholder():\n    assert True\n",
-        )
-        return "python:3.12-slim", "/workspace/db", [
-            ["pip", "install", "-r", "requirements.txt"],
-            ["pytest"],
-        ]
+    assert task_spec is not None
+    for relative in task_spec["scaffold_files"]:
+        _write_if_missing(root / relative, scaffold_text(profile_key, relative))
+    return profile["image"], task_spec["workdir"], [list(command) for command in task_spec["commands"]]
 
-    _write_if_missing(root / "apps" / "api" / "requirements.txt", "pytest==8.3.4\n")
-    _write_if_missing(
-        root / "apps" / "api" / "tests" / "test_health.py",
-        "def test_health_placeholder():\n    assert True\n",
-    )
-    return "python:3.12-slim", "/workspace/apps/api", [
-        ["pip", "install", "-r", "requirements.txt"],
-        ["pytest"],
-    ]
+
+def _fill_command(template: list[str], **values: str) -> list[str]:
+    return [part.format(**values) for part in template]
 
 
 def run_commands(

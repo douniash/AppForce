@@ -1,0 +1,5 @@
+{
+  "name": "web",
+  "private": true,
+  "scripts": { "test": "node -e \"console.log('web sandbox ok')\"", "build": "node -e \"console.log('web build ok')\"" }
+}

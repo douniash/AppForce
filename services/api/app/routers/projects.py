@@ -4,7 +4,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
 from app.db import get_db
-from app.models.tables import AuditEvent, Project, ProjectProfile, StackProfile, UsageRecord, User
+from app.models.tables import AuditEvent, Project, ProjectProfile, StackProfile, UsageRecord, User, WorkflowRun
+from app.orchestration.common import run_progress
 from app.schemas.common import error_dict
 from app.schemas.cost import ProjectCostOut, UsageRecordOut
 from app.schemas.projects import BudgetPatch, ProjectCreate, ProjectOut, ProjectProfileOut
@@ -19,6 +20,33 @@ from app.services.inbox import involvement_counts_for_projects, open_approval_co
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
+def _latest_run_stats(db: Session, project_ids: list[str]) -> dict[str, dict[str, float | int]]:
+    stats = {
+        project_id: {"progress_percent": 0.0, "running_agents": 0, "agent_count": 0}
+        for project_id in project_ids
+    }
+    if not project_ids:
+        return stats
+    runs = db.scalars(
+        select(WorkflowRun)
+        .options(selectinload(WorkflowRun.tasks))
+        .where(WorkflowRun.project_id.in_(project_ids))
+        .order_by(WorkflowRun.created_at.desc())
+    ).all()
+    seen: set[str] = set()
+    for run in runs:
+        if run.project_id in seen:
+            continue
+        seen.add(run.project_id)
+        tasks = list(run.tasks)
+        stats[run.project_id] = {
+            "progress_percent": run_progress(tasks),
+            "running_agents": len({task.agent_key for task in tasks if task.status == "running"}),
+            "agent_count": len({task.agent_key for task in tasks}),
+        }
+    return stats
+
+
 def _project_to_out(
     project: Project,
     *,
@@ -26,6 +54,9 @@ def _project_to_out(
     pending_involvement: int = 0,
     cost_month_eur: float = 0.0,
     cost_actual_eur: float = 0.0,
+    progress_percent: float = 0.0,
+    running_agents: int = 0,
+    agent_count: int = 0,
 ) -> ProjectOut:
     return ProjectOut(
         id=project.id,
@@ -38,8 +69,9 @@ def _project_to_out(
         profiles=[
             ProjectProfileOut(profile_key=p.profile_key, target=p.target) for p in project.profiles
         ],
-        progress_percent=0.0,
-        running_agents=0,
+        progress_percent=progress_percent,
+        running_agents=running_agents,
+        agent_count=agent_count,
         open_approvals=open_approvals,
         pending_involvement=pending_involvement,
         cost_month_eur=cost_month_eur,
@@ -59,12 +91,14 @@ def list_projects(db: Session = Depends(get_db)) -> list[ProjectOut]:
     ids = [p.id for p in projects]
     approvals = open_approval_counts(db)
     involvement = involvement_counts_for_projects(db, ids)
+    run_stats = _latest_run_stats(db, ids)
     return [
         _project_to_out(
             p,
             open_approvals=approvals.get(p.id, 0),
             pending_involvement=involvement.get(p.id, 0),
             **project_cost_totals(db, p.id),
+            **run_stats.get(p.id, {}),
         )
         for p in projects
     ]
@@ -136,6 +170,7 @@ def create_project(body: ProjectCreate, db: Session = Depends(get_db)) -> Projec
         pending_involvement=involvement_counts_for_projects(db, [project.id]).get(project.id, 0),
         cost_month_eur=costs["cost_month_eur"],
         cost_actual_eur=costs["cost_actual_eur"],
+        **_latest_run_stats(db, [project.id]).get(project.id, {}),
     )
 
 
@@ -153,6 +188,7 @@ def get_project(project_id: str, db: Session = Depends(get_db)) -> ProjectOut:
         pending_involvement=involvement_counts_for_projects(db, [project.id]).get(project.id, 0),
         cost_month_eur=costs["cost_month_eur"],
         cost_actual_eur=costs["cost_actual_eur"],
+        **_latest_run_stats(db, [project.id]).get(project.id, {}),
     )
 
 
@@ -203,6 +239,7 @@ def archive_project(project_id: str, db: Session = Depends(get_db)) -> ProjectOu
         pending_involvement=involvement_counts_for_projects(db, [project.id]).get(project.id, 0),
         cost_month_eur=costs["cost_month_eur"],
         cost_actual_eur=costs["cost_actual_eur"],
+        **_latest_run_stats(db, [project.id]).get(project.id, {}),
     )
 
 
@@ -249,4 +286,5 @@ def patch_budget(
         pending_involvement=involvement_counts_for_projects(db, [project.id]).get(project.id, 0),
         cost_month_eur=costs["cost_month_eur"],
         cost_actual_eur=costs["cost_actual_eur"],
+        **_latest_run_stats(db, [project.id]).get(project.id, {}),
     )

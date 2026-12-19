@@ -21,11 +21,12 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   return (
     <div className="project-workspace">
-      {showFactory && (
-        <FactoryRun projectId={projectId} onProjectStatus={(s) => setStatus(s)} />
-      )}
-      <CostPanel projectId={projectId} />
-      <RequirementsStudio projectId={projectId} />
+      <RequirementsStudio projectId={projectId}>
+        {showFactory && (
+          <FactoryRun projectId={projectId} onProjectStatus={(s) => setStatus(s)} />
+        )}
+        <CostPanel projectId={projectId} />
+      </RequirementsStudio>
     </div>
   );
 }

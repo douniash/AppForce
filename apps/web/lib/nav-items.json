@@ -1,0 +1,70 @@
+{
+  "groups": [
+    {
+      "label": "Workspace",
+      "items": [
+        {
+          "id": "home",
+          "label": "Home",
+          "href": null,
+          "reason": "Available in the next UI phase"
+        },
+        { "id": "dashboard", "label": "Dashboard", "href": "/" },
+        { "id": "projects", "label": "Projects", "href": "/projects" },
+        { "id": "approvals", "label": "Approvals", "href": "/approvals", "badge": true },
+        { "id": "agents", "label": "AI Agents", "href": "/agents" },
+        { "id": "models", "label": "AI Models", "href": "/models" },
+        {
+          "id": "workflows",
+          "label": "Workflows",
+          "href": null,
+          "reason": "Workflow templates are not a separate screen yet"
+        },
+        {
+          "id": "playground",
+          "label": "AI Playground",
+          "href": null,
+          "reason": "Available in a later phase"
+        },
+        {
+          "id": "knowledge",
+          "label": "Knowledge Base",
+          "href": null,
+          "reason": "Available in a later phase"
+        }
+      ]
+    },
+    {
+      "label": "Engineering",
+      "items": [
+        {
+          "id": "repositories",
+          "label": "Repositories",
+          "href": null,
+          "reason": "Repository details stay on the project page"
+        },
+        {
+          "id": "testing",
+          "label": "Testing",
+          "href": null,
+          "reason": "Test results stay on the factory run"
+        },
+        {
+          "id": "deployments",
+          "label": "Deployments",
+          "href": null,
+          "reason": "Preview and deploy are planned for a later phase"
+        },
+        { "id": "events", "label": "Event viewer", "href": "/events" },
+        { "id": "notifications", "label": "Notifications", "href": "/notifications" },
+        {
+          "id": "costs",
+          "label": "Usage & Costs",
+          "href": null,
+          "reason": "Cost stays on the project page"
+        }
+      ]
+    }
+  ],
+  "footer": [{ "id": "settings", "label": "Settings", "href": "/settings" }]
+}

@@ -2,8 +2,16 @@
 
 import Link from "next/link";
 import { formatCostDual } from "@/lib/format-cost";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/api";
+import { filterProjects } from "@/lib/filter-projects.mjs";
+import {
+  formatProjectDate,
+  matchesProjectTab,
+  matchesProjectType,
+  projectType,
+} from "@/lib/project-cards.mjs";
 
 type Project = {
   id: string;
@@ -12,8 +20,18 @@ type Project = {
   status: string;
   budget_eur: number;
   cost_month_eur: number;
+  progress_percent: number;
+  agent_count: number;
+  updated_at: string;
   profiles: { profile_key: string; target?: string | null }[];
 };
+
+const TABS = [
+  { id: "all", label: "All projects" },
+  { id: "progress", label: "In progress" },
+  { id: "completed", label: "Completed" },
+  { id: "archived", label: "Archived" },
+] as const;
 
 export function ProjectList() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -24,6 +42,14 @@ export function ProjectList() {
   const [mobileTarget, setMobileTarget] = useState("android");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [view, setView] = useState<"grid" | "list">("grid");
+  const [localQuery, setLocalQuery] = useState("");
+  const searchParams = useSearchParams();
+  const query = localQuery || searchParams.get("q") || "";
 
   const load = useCallback(async () => {
     try {
@@ -38,7 +64,22 @@ export function ProjectList() {
     void load();
   }, [load]);
 
-  async function createProject(e: React.FormEvent) {
+  const statuses = useMemo(
+    () => [...new Set(projects.map((project) => project.status))].sort(),
+    [projects],
+  );
+
+  const visibleProjects = useMemo(() => {
+    const named = filterProjects(projects, query) as Project[];
+    return named.filter(
+      (project) =>
+        matchesProjectTab(project.status, tab) &&
+        (statusFilter === "all" || project.status === statusFilter) &&
+        matchesProjectType(project.profiles, typeFilter),
+    );
+  }, [projects, query, tab, statusFilter, typeFilter]);
+
+  async function createProject(e: FormEvent) {
     e.preventDefault();
     const profiles: string[] = [];
     if (web) profiles.push("web-next");
@@ -60,6 +101,7 @@ export function ProjectList() {
         autonomy: "semi_autonomous",
       });
       setName("");
+      setCreating(false);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Create failed");
@@ -69,99 +111,224 @@ export function ProjectList() {
   }
 
   return (
-    <>
-      <div className="card">
-        <h3>New project</h3>
-        <form onSubmit={createProject}>
-          <div className="field">
-            <label htmlFor="name">Name</label>
-            <input
-              id="name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-              placeholder="Class booking"
-            />
-          </div>
-          <div className="field">
-            <label>
-              <input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} />{" "}
-              web-next
-            </label>
-          </div>
-          <div className="field">
-            <label>
-              <input
-                type="checkbox"
-                checked={apiProfile}
-                onChange={(e) => setApiProfile(e.target.checked)}
-              />{" "}
-              rest-fastapi
-            </label>
-          </div>
-          <div className="field">
-            <label>
-              <input type="checkbox" checked={mobile} onChange={(e) => setMobile(e.target.checked)} />{" "}
-              mobile-maui
-            </label>
-          </div>
-          {mobile && (
+    <div className="projects-page">
+      <header className="projects-head">
+        <div>
+          <h2>Projects</h2>
+          <p className="muted">Create, organize and monitor your applications.</p>
+        </div>
+        <button type="button" onClick={() => setCreating((open) => !open)}>
+          + New project
+        </button>
+      </header>
+
+      {creating && (
+        <div className="card projects-create">
+          <h3>New project</h3>
+          <form onSubmit={createProject}>
             <div className="field">
-              <label htmlFor="mobile-target">Mobile target</label>
-              <select
-                id="mobile-target"
-                value={mobileTarget}
-                onChange={(e) => setMobileTarget(e.target.value)}
-              >
-                <option value="android">android</option>
-                <option value="windows">windows</option>
-              </select>
+              <label htmlFor="name">Name</label>
+              <input
+                id="name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+                placeholder="Class booking"
+              />
             </div>
-          )}
-          <p className="muted">fabric-powerbi is deferred and cannot be selected.</p>
-          <button type="submit" disabled={loading}>
-            {loading ? "Creating…" : "Create project"}
+            <div className="field">
+              <label>
+                <input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} />{" "}
+                web-next
+              </label>
+            </div>
+            <div className="field">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={apiProfile}
+                  onChange={(e) => setApiProfile(e.target.checked)}
+                />{" "}
+                rest-fastapi
+              </label>
+            </div>
+            <div className="field">
+              <label>
+                <input type="checkbox" checked={mobile} onChange={(e) => setMobile(e.target.checked)} />{" "}
+                mobile-maui
+              </label>
+            </div>
+            {mobile && (
+              <div className="field">
+                <label htmlFor="mobile-target">Mobile target</label>
+                <select
+                  id="mobile-target"
+                  value={mobileTarget}
+                  onChange={(e) => setMobileTarget(e.target.value)}
+                >
+                  <option value="android">android</option>
+                  <option value="windows">windows</option>
+                </select>
+              </div>
+            )}
+            <p className="muted">fabric-powerbi is deferred and cannot be selected.</p>
+            <button type="submit" disabled={loading}>
+              {loading ? "Creating…" : "Create project"}
+            </button>
+            {error && <p className="error">{error}</p>}
+          </form>
+        </div>
+      )}
+
+      <div className="projects-toolbar">
+        <input
+          value={localQuery}
+          onChange={(event) => setLocalQuery(event.target.value)}
+          placeholder="Search projects..."
+          aria-label="Search projects on this page"
+        />
+        <select
+          value={statusFilter}
+          onChange={(event) => setStatusFilter(event.target.value)}
+          aria-label="All statuses"
+        >
+          <option value="all">All statuses</option>
+          {statuses.map((status) => (
+            <option key={status} value={status}>
+              {status}
+            </option>
+          ))}
+        </select>
+        <select
+          value={typeFilter}
+          onChange={(event) => setTypeFilter(event.target.value)}
+          aria-label="All types"
+        >
+          <option value="all">All types</option>
+          <option value="Web application">Web application</option>
+          <option value="Mobile app">Mobile app</option>
+          <option value="API">API</option>
+        </select>
+        <div className="projects-view-toggle" role="group" aria-label="Project view">
+          <button
+            type="button"
+            className={view === "grid" ? "active" : undefined}
+            onClick={() => setView("grid")}
+            aria-pressed={view === "grid"}
+          >
+            Grid
           </button>
-          {error && <p className="error">{error}</p>}
-        </form>
+          <button
+            type="button"
+            className={view === "list" ? "active" : undefined}
+            onClick={() => setView("list")}
+            aria-pressed={view === "list"}
+          >
+            List
+          </button>
+        </div>
       </div>
-      <div className="card">
-        <h3>All projects</h3>
-        {projects.length === 0 ? (
-          <p className="muted">No projects yet.</p>
-        ) : (
+
+      <div className="projects-tabs" role="tablist">
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            className={tab === item.id ? "active" : undefined}
+            onClick={() => setTab(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {error && !creating && <p className="error">{error}</p>}
+      {query ? <p className="muted">Showing projects matching “{query}”.</p> : null}
+
+      {projects.length === 0 ? (
+        <p className="muted">No projects yet.</p>
+      ) : visibleProjects.length === 0 ? (
+        <p className="muted">No projects match this search.</p>
+      ) : view === "grid" ? (
+        <div className="project-card-grid">
+          {visibleProjects.map((project) => (
+            <Link key={project.id} href={`/projects/${project.id}`} className="project-card">
+              <div className="project-card-top">
+                <span className="project-card-icon" aria-hidden>
+                  {projectType(project.profiles) === "Mobile app" ? "▣" : "▢"}
+                </span>
+                <div>
+                  <strong>{project.name}</strong>
+                  <p className="muted">{projectType(project.profiles)}</p>
+                </div>
+                <span className={`project-status status-${project.status}`}>{project.status}</span>
+              </div>
+              <p className="project-card-copy muted">
+                {project.profiles
+                  .map((profile) =>
+                    profile.target ? `${profile.profile_key}:${profile.target}` : profile.profile_key,
+                  )
+                  .join(", ")}
+                {" · "}
+                Budget €{project.budget_eur.toFixed(2)}
+                {" · "}
+                AI cost {formatCostDual(project.cost_month_eur ?? 0)}
+              </p>
+              <div className="project-card-progress">
+                <div className="project-progress-track">
+                  <span style={{ width: `${Math.max(0, Math.min(100, project.progress_percent ?? 0))}%` }} />
+                </div>
+                <span>{Math.round(project.progress_percent ?? 0)}%</span>
+              </div>
+              <div className="project-card-meta muted">
+                <span>Last updated: {formatProjectDate(project.updated_at)}</span>
+                <span>
+                  {project.agent_count ?? 0} agent{(project.agent_count ?? 0) === 1 ? "" : "s"}
+                </span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      ) : (
+        <div className="card">
           <table>
             <thead>
               <tr>
                 <th>Name</th>
                 <th>Status</th>
+                <th>Progress</th>
                 <th>Budget</th>
                 <th>AI cost (month)</th>
                 <th>Profiles</th>
               </tr>
             </thead>
             <tbody>
-              {projects.map((p) => (
-                <tr key={p.id}>
+              {visibleProjects.map((project) => (
+                <tr key={project.id}>
                   <td>
-                    <Link href={`/projects/${p.id}`}>{p.name}</Link>
+                    <Link href={`/projects/${project.id}`}>{project.name}</Link>
                   </td>
                   <td>
-                    <span className="pill">{p.status}</span>
+                    <span className="pill">{project.status}</span>
                   </td>
-                  <td>€{p.budget_eur.toFixed(2)}</td>
-                  <td>{formatCostDual(p.cost_month_eur ?? 0)}</td>
+                  <td>{Math.round(project.progress_percent ?? 0)}%</td>
+                  <td>€{project.budget_eur.toFixed(2)}</td>
+                  <td>{formatCostDual(project.cost_month_eur ?? 0)}</td>
                   <td>
-                    {p.profiles
-                      .map((x) => (x.target ? `${x.profile_key}:${x.target}` : x.profile_key))
+                    {project.profiles
+                      .map((profile) =>
+                        profile.target ? `${profile.profile_key}:${profile.target}` : profile.profile_key,
+                      )
                       .join(", ")}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        )}
-      </div>
-    </>
+        </div>
+      )}
+    </div>
   );
 }

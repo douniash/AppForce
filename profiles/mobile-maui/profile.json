@@ -1,0 +1,17 @@
+{
+  "key": "mobile-maui",
+  "task_keys": ["mobile_impl", "qa_mobile"],
+  "image": "appforge-mobile-maui:8.0",
+  "dockerfile": "sandboxes/mobile-maui/Dockerfile",
+  "workdir": "/workspace",
+  "targets": {
+    "android": "net8.0-android",
+    "windows": "net8.0-windows"
+  },
+  "scaffold_command": "dotnet new maui -n MobileApp -o /workspace/apps/mobile --force && dotnet new xunit -n MobileApp.Tests -o /workspace/apps/mobile/MobileApp.Tests --force",
+  "commands": {
+    "restore": ["dotnet", "restore", "{app}"],
+    "test": ["dotnet", "test", "{test}", "--nologo"],
+    "build": ["dotnet", "build", "{app}", "-f", "{tfm}", "--no-restore"]
+  }
+}

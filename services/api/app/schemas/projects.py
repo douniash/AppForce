@@ -40,6 +40,7 @@ class ProjectOut(BaseModel):
     profiles: list[ProjectProfileOut]
     progress_percent: float = 0.0
     running_agents: int = 0
+    agent_count: int = 0
     open_approvals: int = 0
     pending_involvement: int = 0
     cost_month_eur: float = 0.0

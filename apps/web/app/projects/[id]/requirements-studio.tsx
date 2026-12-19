@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { apiGet, apiPost } from "@/lib/api";
 import { apiPostAnalystStream, livePreviewFromStream } from "@/lib/stream";
 import { InvolvementForm, type Interaction } from "./involvement-form";
@@ -51,7 +51,13 @@ type StudioTab = "action" | "requirements" | "plan";
 
 const FORM_ID = "studio-involvement-form";
 
-export function RequirementsStudio({ projectId }: { projectId: string }) {
+export function RequirementsStudio({
+  projectId,
+  children,
+}: {
+  projectId: string;
+  children?: ReactNode;
+}) {
   const [project, setProject] = useState<Project | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [feedback, setFeedback] = useState("");
@@ -233,7 +239,12 @@ export function RequirementsStudio({ projectId }: { projectId: string }) {
   }
 
   if (!project || !session || !v) {
-    return <p className="muted">{error ? <span className="error">{error}</span> : "Loading…"}</p>;
+    return (
+      <>
+        <p className="muted studio-loading">{error ? <span className="error">{error}</span> : "Loading…"}</p>
+        {children}
+      </>
+    );
   }
 
   const locked = v.status !== "open";
@@ -245,7 +256,7 @@ export function RequirementsStudio({ projectId }: { projectId: string }) {
     v.status === "approved";
 
   return (
-    <div className="studio-shell">
+    <>
       <header className="studio-hero">
         <div className="studio-hero-glow" aria-hidden />
         <div className="studio-topbar card glass">
@@ -269,6 +280,9 @@ export function RequirementsStudio({ projectId }: { projectId: string }) {
         </div>
       </header>
 
+      {children}
+
+      <div className="studio-shell studio-body">
       <StudioProgress
         projectStatus={session.project_status}
         versionStatus={v.status}
@@ -477,6 +491,7 @@ export function RequirementsStudio({ projectId }: { projectId: string }) {
         </aside>
         </>
       )}
-    </div>
+      </div>
+    </>
   );
 }

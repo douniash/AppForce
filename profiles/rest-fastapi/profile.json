@@ -1,0 +1,25 @@
+{
+  "key": "rest-fastapi",
+  "image": "python:3.12-slim",
+  "default_task": "api",
+  "tasks": {
+    "database": {
+      "task_keys": ["database"],
+      "workdir": "/workspace/db",
+      "scaffold_files": ["db/requirements.txt", "db/test_schema.py"],
+      "commands": [
+        ["pip", "install", "-r", "requirements.txt"],
+        ["pytest"]
+      ]
+    },
+    "api": {
+      "task_keys": ["api_impl", "qa_api"],
+      "workdir": "/workspace/apps/api",
+      "scaffold_files": ["apps/api/requirements.txt", "apps/api/tests/test_health.py"],
+      "commands": [
+        ["pip", "install", "-r", "requirements.txt"],
+        ["pytest"]
+      ]
+    }
+  }
+}

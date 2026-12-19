@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.db import Base, SessionLocal, engine
+from app.db import SessionLocal, engine
 from app.routers import (
     agents,
     approvals,
@@ -21,6 +21,7 @@ from app.routers import (
     tasks,
 )
 from app.schemas.common import error_dict
+from app.services.schema import upgrade_schema
 from app.services.seed import ensure_seed_data
 
 
@@ -34,16 +35,7 @@ async def lifespan(_app: FastAPI):
             "Cannot connect to PostgreSQL. Create the appforge database — "
             "see docs/setup/postgresql.md — and check DATABASE_URL in .env"
         ) from exc
-    Base.metadata.create_all(bind=engine)
-    with engine.begin() as connection:
-        for statement in (
-            "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS last_error_signature VARCHAR(500)",
-            "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS error_repeat_count INTEGER DEFAULT 0",
-            "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS checkpoint_id VARCHAR(36)",
-            "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS source_key VARCHAR(64)",
-            "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS instruction TEXT",
-        ):
-            connection.execute(text(statement))
+    upgrade_schema()
     db = SessionLocal()
     try:
         ensure_seed_data(db)

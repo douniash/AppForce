@@ -1,25 +1,16 @@
-"""Poll the jobs table and execute factory work. Run: python -m app.worker_loop"""
+"""Compatibility entry point. The worker process lives in workers/runner."""
 
 from __future__ import annotations
 
-import logging
 import sys
+from pathlib import Path
 
-from app.db import SessionLocal
-from app.services.worker_runner import poll_forever
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_WORKERS = _REPO_ROOT / "workers"
+if str(_WORKERS) not in sys.path:
+    sys.path.insert(0, str(_WORKERS))
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-logger = logging.getLogger("appforge.worker")
-
-
-def main() -> None:
-    logger.info("AppForge factory worker starting (Ctrl+C to stop)")
-    try:
-        poll_forever(SessionLocal, sleep_seconds=2.0)
-    except KeyboardInterrupt:
-        logger.info("Worker stopped")
-        sys.exit(0)
-
+from runner.__main__ import main  # noqa: E402
 
 if __name__ == "__main__":
     main()
