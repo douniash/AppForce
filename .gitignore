@@ -18,5 +18,9 @@ dist/
 data/workspaces/
 data/repos/
 data/worktrees/
+evals/**/bin/
+evals/**/obj/
+evals/**/*.apk
+evals/**/*.apk.idsig
 services/api/worker.log
 services/api/worker.err.log

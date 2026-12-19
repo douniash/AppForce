@@ -91,6 +91,11 @@ def create_project(body: ProjectCreate, db: Session = Depends(get_db)) -> Projec
                     f"Profile {profile_key} is not available in this phase",
                 ),
             )
+    if "mobile-maui" in body.profiles and body.mobile_target not in ("android", "windows"):
+        raise HTTPException(
+            status_code=422,
+            detail=error_dict("mobile_target_required", "Choose android or windows for mobile-maui"),
+        )
 
     project = Project(
         owner_id=owner.id,
@@ -104,7 +109,8 @@ def create_project(body: ProjectCreate, db: Session = Depends(get_db)) -> Projec
     db.flush()
 
     for profile_key in body.profiles:
-        db.add(ProjectProfile(project_id=project.id, profile_key=profile_key))
+        target = body.mobile_target if profile_key == "mobile-maui" else None
+        db.add(ProjectProfile(project_id=project.id, profile_key=profile_key, target=target))
 
     db.add(
         AuditEvent(

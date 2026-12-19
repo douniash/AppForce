@@ -9,7 +9,7 @@ from app.models.tables import (
     User,
     WorkflowTemplate,
 )
-from app.services.factory_templates import NEW_WEB_API_TEMPLATE
+from app.services.factory_templates import NEW_MOBILE_TEMPLATE, NEW_WEB_API_TEMPLATE
 
 CODER_SUFFIX = (
     "When you change code that can be run, built, or type-checked, the platform will run "
@@ -136,6 +136,13 @@ def ensure_seed_data(db: Session) -> None:
         existing = db.get(StackProfile, row["key"])
         if not existing:
             db.add(StackProfile(**row))
+        else:
+            existing.status = row["status"]
+            existing.targets = row["targets"]
+            existing.test_command = row["test_command"]
+            existing.build_command = row["build_command"]
+            existing.sandbox_image = row["sandbox_image"]
+            existing.contract_artifact_type = row["contract_artifact_type"]
 
     for key, role, model_class, max_cost, max_minutes, policy, artifacts in AGENT_ROWS:
         agent = db.get(AgentDefinition, key)
@@ -165,19 +172,20 @@ def ensure_seed_data(db: Session) -> None:
                 )
             )
 
-    template = db.get(WorkflowTemplate, NEW_WEB_API_TEMPLATE["key"])
-    if not template:
-        db.add(
-            WorkflowTemplate(
-                key=NEW_WEB_API_TEMPLATE["key"],
-                name=NEW_WEB_API_TEMPLATE["name"],
-                profile_keys=NEW_WEB_API_TEMPLATE["profile_keys"],
-                definition=NEW_WEB_API_TEMPLATE["definition"],
+    for spec in (NEW_WEB_API_TEMPLATE, NEW_MOBILE_TEMPLATE):
+        template = db.get(WorkflowTemplate, spec["key"])
+        if not template:
+            db.add(
+                WorkflowTemplate(
+                    key=spec["key"],
+                    name=spec["name"],
+                    profile_keys=spec["profile_keys"],
+                    definition=spec["definition"],
+                )
             )
-        )
-    else:
-        template.name = NEW_WEB_API_TEMPLATE["name"]
-        template.profile_keys = NEW_WEB_API_TEMPLATE["profile_keys"]
-        template.definition = NEW_WEB_API_TEMPLATE["definition"]
+        else:
+            template.name = spec["name"]
+            template.profile_keys = spec["profile_keys"]
+            template.definition = spec["definition"]
 
     db.commit()

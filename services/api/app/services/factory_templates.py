@@ -64,3 +64,55 @@ NEW_WEB_API_TEMPLATE = {
         ],
     },
 }
+
+NEW_MOBILE_FACTORY_NODES: list[dict] = [
+    {
+        "key": "api_contract",
+        "agent_key": "architect",
+        "title": "API contract & ADR",
+        "depends_on": [],
+        "ownership_globs": [],
+    },
+    {
+        "key": "screen_contract",
+        "agent_key": "architect",
+        "title": "Screen contract & ADR",
+        "depends_on": ["api_contract"],
+        "ownership_globs": [],
+    },
+    {
+        "key": "mobile_impl",
+        "agent_key": "mobile_developer",
+        "title": "Mobile implementation",
+        "depends_on": ["screen_contract"],
+        "ownership_globs": ["apps/mobile/**"],
+    },
+    {
+        "key": "qa_mobile",
+        "agent_key": "qa",
+        "title": "Mobile build",
+        "depends_on": ["mobile_impl"],
+        "ownership_globs": ["apps/mobile/**"],
+    },
+    {
+        "key": "review",
+        "agent_key": "reviewer",
+        "title": "Code review",
+        "depends_on": ["qa_mobile"],
+        "ownership_globs": [],
+    },
+]
+
+NEW_MOBILE_TEMPLATE = {
+    "key": "new_mobile",
+    "name": "New mobile application",
+    "profile_keys": ["mobile-maui"],
+    "definition": {
+        "nodes": NEW_MOBILE_FACTORY_NODES,
+        "gates": [
+            {"after": "api_contract", "approval_type": "architecture"},
+            {"after": "screen_contract", "approval_type": "architecture"},
+            {"after": "review", "approval_type": "merge"},
+        ],
+    },
+}

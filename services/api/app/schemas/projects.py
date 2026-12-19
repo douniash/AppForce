@@ -19,6 +19,7 @@ class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     category: ProjectCategory = "new_application"
     profiles: list[str] = Field(min_length=1)
+    mobile_target: Literal["android", "windows"] | None = None
     budget_eur: float = Field(default=50.0, gt=0, le=10000)
     autonomy: ProjectAutonomy = "semi_autonomous"
 

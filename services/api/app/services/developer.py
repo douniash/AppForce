@@ -40,6 +40,12 @@ _TASK_HINTS = {
         "conflict marker is gone and both sides keep the behavior the approved API needs. "
         "Return the full file contents, not a patch."
     ),
+    "mobile_impl": (
+        "Write a small .NET MAUI app under apps/mobile that consumes the approved OpenAPI. "
+        "Include a MAUI project targeting the selected mobile framework, one screen that calls GET /bookings, "
+        "and apps/mobile/MobileApp.Tests/MobileApp.Tests.csproj targeting net8.0 with a test that asserts the screen source uses /bookings. "
+        "The sandbox runs dotnet restore, dotnet test, and dotnet build for the selected target."
+    ),
     "web_impl": (
         "Write a small Next.js app under apps/web. "
         "apps/web/package.json must include next, react, react-dom, typescript, @types/react, and @types/node, and scripts "
@@ -225,7 +231,7 @@ def write_implementation(
                 model=str(usage["model"]),
                 input_tokens=int(usage.get("input_tokens", 0)),
                 output_tokens=int(usage.get("output_tokens", 0)),
-                agent_key="developer",
+                agent_key=task.agent_key,
                 task_id=task.id,
                 cache_read_tokens=int(usage.get("cache_read_tokens", 0)),
                 cache_write_tokens=int(usage.get("cache_write_tokens", 0)),

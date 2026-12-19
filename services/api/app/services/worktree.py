@@ -21,6 +21,9 @@ _BASE_TASK = {
     "api_impl": "database",
     "qa_api": "api_impl",
     "qa_web": "web_impl",
+    "screen_contract": "api_contract",
+    "mobile_impl": "screen_contract",
+    "qa_mobile": "mobile_impl",
 }
 
 _GIT_ID = [
@@ -93,7 +96,7 @@ def _matches(rel: str, globs: list[str]) -> bool:
 
 
 def ownership_for(task: Task) -> list[str]:
-    if task.key == "api_contract":
+    if task.key in ("api_contract", "screen_contract"):
         return list(_ARCHITECT_GLOBS)
     if task.key == "integrate_fix":
         return list(task.ownership_globs or [])
@@ -343,7 +346,7 @@ def integrate_run(db: Session, project: Project, run: WorkflowRun) -> Path:
     for task in ordered:
         if task.key == "integrate_fix":
             continue
-        if task.agent_key not in ("architect", "developer", "qa"):
+        if task.agent_key not in ("architect", "developer", "mobile_developer", "qa"):
             continue
         source = task_branch(task)
         if not _branch_exists(repo, source):

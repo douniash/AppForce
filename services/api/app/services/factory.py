@@ -22,7 +22,7 @@ from app.models.tables import (
 )
 from app.services.cost import notify_once, platform_cost_month, reserve_task, settle_task
 from app.config import settings
-from app.services.architect import write_contract
+from app.services.architect import write_contract, write_screen_contract
 from app.services import gateway
 from app.services.developer import write_implementation
 from app.services.docker_status import docker_available
@@ -210,7 +210,14 @@ def promote_ready_tasks(db: Session, run_id: str) -> int:
     return promoted
 
 
-def start_run(db: Session, project_id: str, *, template_key: str = "new_web_api") -> WorkflowRun:
+def _template_for_project(project: Project) -> str:
+    keys = {item.profile_key for item in project.profiles}
+    if "mobile-maui" in keys and "web-next" not in keys:
+        return "new_mobile"
+    return "new_web_api"
+
+
+def start_run(db: Session, project_id: str, *, template_key: str | None = None) -> WorkflowRun:
     project = db.scalar(
         select(Project)
         .options(selectinload(Project.profiles))
@@ -230,9 +237,17 @@ def start_run(db: Session, project_id: str, *, template_key: str = "new_web_api"
     if active:
         raise ValueError("run_already_active")
 
+    template_key = template_key or _template_for_project(project)
     template = db.get(WorkflowTemplate, template_key)
     if not template:
         raise ValueError("template_not_found")
+    if template_key == "new_mobile":
+        has_openapi = db.scalar(
+            select(Artifact.id).where(Artifact.project_id == project_id, Artifact.type == "openapi")
+        )
+        profile_keys = {item.profile_key for item in project.profiles}
+        if not has_openapi and "rest-fastapi" not in profile_keys:
+            raise ValueError("missing_api_contract")
 
     version = db.scalar(
         select(RequirementVersion)
@@ -254,6 +269,20 @@ def start_run(db: Session, project_id: str, *, template_key: str = "new_web_api"
     nodes = template.definition.get("nodes", [])
     if not isinstance(nodes, list) or not nodes:
         raise ValueError("empty_template")
+    if template_key == "new_mobile":
+        has_openapi = db.scalar(
+            select(Artifact.id).where(Artifact.project_id == project_id, Artifact.type == "openapi")
+        )
+        if has_openapi:
+            trimmed = []
+            for node in nodes:
+                if not isinstance(node, dict) or node.get("key") == "api_contract":
+                    continue
+                item = dict(node)
+                if item.get("key") == "screen_contract":
+                    item["depends_on"] = []
+                trimmed.append(item)
+            nodes = trimmed
 
     run = WorkflowRun(
         project_id=project_id,
@@ -396,6 +425,8 @@ def _mark_run_succeeded(db: Session, run: WorkflowRun) -> None:
 _DEFECT_OWNER = {
     "qa_api": "api_impl",
     "qa_web": "web_impl",
+    "qa_mobile": "mobile_impl",
+    "mobile_impl": "mobile_impl",
     "database": "database",
     "api_impl": "api_impl",
     "web_impl": "web_impl",
@@ -410,6 +441,18 @@ def _signature(command: str, detail: str, exit_code: int | None) -> str:
             first = line.strip()
             break
     return f"{command}|{exit_code}|{first}"[:500]
+
+
+def _mobile_target(db: Session, project_id: str) -> str | None:
+    from app.models.tables import ProjectProfile
+
+    row = db.scalar(
+        select(ProjectProfile).where(
+            ProjectProfile.project_id == project_id,
+            ProjectProfile.profile_key == "mobile-maui",
+        )
+    )
+    return row.target if row else None
 
 
 def _runtime_seconds(db: Session, task: Task) -> int:
@@ -553,7 +596,12 @@ def on_task_finished(db: Session, task_id: str) -> None:
                 enqueue_execute_task(db, original)
         review = next((item for item in run.tasks if item.key == "review"), None)
         if review and review.status == "blocked" and (review.last_error or "").startswith("review_changes:"):
-            qa_key = {"api_impl": "qa_api", "database": "qa_api", "web_impl": "qa_web"}.get(task.source_key)
+            qa_key = {
+                "api_impl": "qa_api",
+                "database": "qa_api",
+                "web_impl": "qa_web",
+                "mobile_impl": "qa_mobile",
+            }.get(task.source_key)
             qa = next((item for item in run.tasks if item.key == qa_key), None) if qa_key else None
             if qa and qa.status == "passed":
                 qa.status = "ready"
@@ -567,13 +615,13 @@ def on_task_finished(db: Session, task_id: str) -> None:
         if item.source_key and item.status not in ("passed", "cancelled")
     ]
     qa_busy = any(
-        item.key in ("qa_api", "qa_web") and item.status in ("pending", "ready", "running")
+        item.key in ("qa_api", "qa_web", "qa_mobile") and item.status in ("pending", "ready", "running")
         for item in run.tasks
     )
     qa_passed = all(
         item.status == "passed"
         for item in run.tasks
-        if item.key in ("qa_api", "qa_web")
+        if item.key in ("qa_api", "qa_web", "qa_mobile")
     )
     if (
         review
@@ -692,20 +740,28 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: st
 
     project = db.get(Project, run.project_id)
     work_root = None
-    if task.agent_key in ("developer", "qa") and project:
+    if task.agent_key in ("developer", "mobile_developer", "qa") and project:
         try:
             work_root = prepare_task_worktree(db, project, run, task)
         except WorktreeError as exc:
             handle_task_failure(db, run, task, str(exc), command="git_worktree")
             return
 
-    if task.agent_key == "developer":
+    if task.agent_key in ("developer", "mobile_developer"):
         if not project:
             task.status = "failed"
             task.last_error = "Project not found"
             task.finished_at = _utcnow()
             run.status = "failed"
             return
+        if task.agent_key == "mobile_developer" and work_root is not None:
+            from app.services.sandbox import scaffold_mobile_project
+
+            try:
+                scaffold_mobile_project(work_root, _mobile_target(db, run.project_id))
+            except RuntimeError as exc:
+                handle_task_failure(db, run, task, str(exc), command="maui_scaffold")
+                return
         if _checkpoint_ready(db, task, work_root):
             summary = "Resumed from checkpoint; implementation files were already written."
         else:
@@ -738,7 +794,16 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: st
             handle_task_failure(db, run, task, str(exc), command="profile_tests")
             return
     else:
-        image, workdir, commands = prepare_workspace(run.project_id, task.key, work_root)
+        try:
+            image, workdir, commands = prepare_workspace(
+                run.project_id,
+                task.key,
+                work_root,
+                mobile_target=_mobile_target(db, run.project_id),
+            )
+        except RuntimeError as exc:
+            handle_task_failure(db, run, task, str(exc), command="prepare_workspace")
+            return
         try:
             result = run_commands(
                 project_id=run.project_id,
@@ -845,9 +910,15 @@ def _run_architect_task(db: Session, run: WorkflowRun, task: Task, *, feedback: 
         run.status = "failed"
         run.finished_at = _utcnow()
         return
+    screen = task.key == "screen_contract"
     try:
         root = prepare_task_worktree(db, project, run, task)
-        contract = write_contract(db, project=project, version=version, feedback=feedback, root=root)
+        if screen:
+            contract = write_screen_contract(
+                db, project=project, version=version, feedback=feedback, root=root
+            )
+        else:
+            contract = write_contract(db, project=project, version=version, feedback=feedback, root=root)
         commit_task(root, task)
     except (gateway.GatewayError, ValueError, json.JSONDecodeError, WorktreeError) as exc:
         message = exc.message if isinstance(exc, gateway.GatewayError) else str(exc)
@@ -859,9 +930,9 @@ def _run_architect_task(db: Session, run: WorkflowRun, task: Task, *, feedback: 
             project_id=run.project_id,
             version_id=run.requirement_version_id,
             task_id=task.id,
-            type="openapi",
-            title="OpenAPI contract",
-            body=contract["openapi_text"],
+            type="screen_contract" if screen else "openapi",
+            title="Screen contract" if screen else "OpenAPI contract",
+            body=contract["screen_text"] if screen else contract["openapi_text"],
         )
     )
     db.add(
@@ -870,7 +941,7 @@ def _run_architect_task(db: Session, run: WorkflowRun, task: Task, *, feedback: 
             version_id=run.requirement_version_id,
             task_id=task.id,
             type="adr",
-            title="ADR: API contract",
+            title="ADR: screen contract" if screen else "ADR: API contract",
             body=contract["adr"],
         )
     )
@@ -897,7 +968,11 @@ def _run_architect_task(db: Session, run: WorkflowRun, task: Task, *, feedback: 
             project_id=run.project_id,
             type=f"approval.architecture.{task.id[:8]}",
             title="Architecture approval needed",
-            body="The API contract is waiting for your approval.",
+            body=(
+                "The screen contract is waiting for your approval."
+                if screen
+                else "The API contract is waiting for your approval."
+            ),
         )
     db.add(
         AuditEvent(
@@ -919,8 +994,14 @@ def _run_architect_task(db: Session, run: WorkflowRun, task: Task, *, feedback: 
 
 def _run_profile_tests(db: Session, run: WorkflowRun, task: Task, root) -> None:
     """Run each profile test command on the integrated tree before review."""
-    for key in ("database", "api_impl", "web_impl"):
-        image, workdir, commands = prepare_workspace(run.project_id, key, root)
+    keys = [item.key for item in run.tasks if item.key in ("database", "api_impl", "web_impl", "mobile_impl")]
+    for key in keys:
+        image, workdir, commands = prepare_workspace(
+            run.project_id,
+            key,
+            root,
+            mobile_target=_mobile_target(db, run.project_id),
+        )
         result = run_commands(
             project_id=run.project_id,
             image=image,
@@ -1026,7 +1107,7 @@ def _run_reviewer_task(db: Session, run: WorkflowRun, task: Task, *, feedback: s
         )
     )
     if review["verdict"] != "approve":
-        for owner_key in ("api_impl", "web_impl"):
+        for owner_key in ("api_impl", "web_impl", "mobile_impl"):
             owner = next((item for item in run.tasks if item.key == owner_key), None)
             if owner:
                 _open_defect(db, run, owner, review["markdown"])
