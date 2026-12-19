@@ -35,7 +35,7 @@ Template `new_web_api`, worker, worktrees, sandbox Node και Python, quality g
 
 ### P4 — Mobile
 
-Εικόνα .NET, template `new_mobile`, targets Android και Windows, `EV-MOBILE-01`.
+Εικόνα Flutter σε Linux, template `new_mobile`, target μόνο Android, `EV-MOBILE-01`.
 
 ### P5 — Μνήμη, preview, CI
 
@@ -77,7 +77,7 @@ Template `new_web_api`, worker, worktrees, sandbox Node και Python, quality g
 | BL-016 | P3 | Δέσμευση κόστους και όρια 50/80/100 |
 | BL-017 | P3 | Timeline run και ειδοποιήσεις |
 | BL-018 | P3 | Eval `EV-WEB-01` πράσινο |
-| BL-019 | P4 | Sandbox .NET και `EV-MOBILE-01` |
+| BL-019 | P4 | Sandbox Flutter για Android και `EV-MOBILE-01` |
 | BL-020 | P5 | Preview, CI, μνήμη context |
 | BL-021 | P6 | Άνοιγμα υπάρχοντος repo |
 | BL-022 | P7 | Fabric, μόνο μετά από νέα απόφαση |

@@ -41,6 +41,12 @@ test("screens that are not built yet stay disabled with a reason", () => {
   assert.ok(disabled.some((item) => item.id === "deployments"));
 });
 
+test("approvals badge counts only open approvals", () => {
+  const badge = readFileSync(join(root, "components", "NavInboxBadge.tsx"), "utf8");
+  assert.match(badge, /open_approvals_total/);
+  assert.doesNotMatch(badge, /pending_answers_total/);
+});
+
 test("project search matches real names and ignores empty queries", () => {
   const projects = [{ name: "GYM Online Booking" }, { name: "Other" }];
   assert.deepEqual(filterProjects(projects, ""), projects);

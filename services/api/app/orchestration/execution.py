@@ -14,10 +14,22 @@ from app.orchestration.common import (
     _utcnow,
     enqueue_execute_task,
 )
-from app.orchestration.failures import _open_defect, handle_task_failure, on_task_finished
+from app.orchestration.failures import (
+    _ARCHITECT_KEYS,
+    _open_defect,
+    cancel_architect_defects,
+    handle_task_failure,
+    on_task_finished,
+)
 from app.orchestration.gates import promote_ready_tasks, refresh_run_status
 from app.orchestration.runs import _mark_run_succeeded
-from app.orchestration.support import _checkpoint_ready, _mobile_target, _runtime_seconds, _save_checkpoint
+from app.orchestration.support import (
+    _checkpoint_ready,
+    _mobile_profile_key,
+    _mobile_target,
+    _runtime_seconds,
+    _save_checkpoint,
+)
 from app.services import gateway
 from app.services.architect import write_contract, write_screen_contract
 from app.services.cost import notify_once, reserve_task, settle_task
@@ -107,9 +119,15 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: st
             from app.services.sandbox import scaffold_mobile_project
 
             try:
-                scaffold_mobile_project(work_root, _mobile_target(db, run.project_id))
+                scaffold_mobile_project(
+                    work_root,
+                    _mobile_target(db, run.project_id),
+                    _mobile_profile_key(db, run.project_id),
+                )
             except RuntimeError as exc:
-                handle_task_failure(db, run, task, str(exc), command="maui_scaffold")
+                profile_key = _mobile_profile_key(db, run.project_id)
+                command = "maui_scaffold" if profile_key == "mobile-maui" else "flutter_scaffold"
+                handle_task_failure(db, run, task, str(exc), command=command)
                 return
         if _checkpoint_ready(db, task, work_root):
             summary = "Resumed from checkpoint; implementation files were already written."
@@ -136,7 +154,8 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: st
         if not _checkpoint_ready(db, task, work_root):
             _save_checkpoint(db, task, work_root)
 
-    if task.key == "integrate_fix":
+    sandbox_key = task.source_key or task.key
+    if task.key == "integrate_fix" or sandbox_key == "integrate_fix":
         try:
             _run_profile_tests(db, run, task, work_root)
         except (WorktreeError, RuntimeError) as exc:
@@ -146,9 +165,10 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: st
         try:
             image, workdir, commands = prepare_workspace(
                 run.project_id,
-                task.key,
+                sandbox_key,
                 work_root,
                 mobile_target=_mobile_target(db, run.project_id),
+                mobile_profile=_mobile_profile_key(db, run.project_id),
             )
         except RuntimeError as exc:
             handle_task_failure(db, run, task, str(exc), command="prepare_workspace")
@@ -350,6 +370,7 @@ def _run_profile_tests(db: Session, run: WorkflowRun, task: Task, root) -> None:
             key,
             root,
             mobile_target=_mobile_target(db, run.project_id),
+            mobile_profile=_mobile_profile_key(db, run.project_id),
         )
         result = run_commands(
             project_id=run.project_id,
@@ -544,6 +565,22 @@ def execute_task_stub(db: Session, task_id: str) -> bool:
         task.status = "ready"
     if task.status not in ("ready", "running"):
         return False
+
+    if task.source_key in _ARCHITECT_KEYS:
+        cancel_architect_defects(db, run, task.source_key)
+        original = next((item for item in run.tasks if item.key == task.source_key), None)
+        if original and original.status == "blocked":
+            original.status = "ready"
+            original.finished_at = None
+            if not _has_pending_job(db, original.id):
+                enqueue_execute_task(db, original)
+            run.status = "running"
+            run.finished_at = None
+        settle_task(db, task)
+        loaded = _load_run(db, run.id)
+        if loaded:
+            refresh_run_status(db, loaded)
+        return True
 
     if task.started_at:
         started = task.started_at

@@ -1,6 +1,8 @@
 export function projectType(profiles) {
   const keys = (profiles ?? []).map((profile) => profile.profile_key);
-  if (keys.includes("mobile-maui") && !keys.includes("web-next")) return "Mobile app";
+  if ((keys.includes("mobile-flutter") || keys.includes("mobile-maui")) && !keys.includes("web-next")) {
+    return "Mobile app";
+  }
   if (keys.includes("web-next")) return "Web application";
   if (keys.includes("rest-fastapi")) return "API";
   if (keys.includes("fabric-powerbi")) return "BI & reporting";

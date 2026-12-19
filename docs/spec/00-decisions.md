@@ -12,9 +12,9 @@
 | D-02 | Πρώτος χρήστης είναι ένας, τοπικά, σε Windows 11. Το σχήμα δεδομένων κρατά θέση για οργανισμό, χωρίς multi-tenant λειτουργίες στο MVP. |
 | D-03 | Πλατφόρμα: Next.js (web), FastAPI (API και workers), **τοπική PostgreSQL** (`127.0.0.1`, DB `appforge`), Docker sandboxes. Η ανθεκτική εκτέλεση υλοποιείται πρώτα με πίνακα jobs στην PostgreSQL. Το Temporal είναι εξέλιξη, όχι προϋπόθεση. |
 | D-04 | Τα stacks είναι Stack Profiles πάνω σε κοινό πυρήνα. |
-| D-05 | Ενεργά προφίλ MVP: `web-next` (Next.js + PostgreSQL), `rest-fastapi` (Python FastAPI), `mobile-maui` (.NET MAUI). |
+| D-05 | Ενεργά προφίλ MVP: `web-next` (Next.js + PostgreSQL), `rest-fastapi` (Python FastAPI), `mobile-flutter` (Flutter για Android). Το `mobile-maui` αποσύρθηκε με την D-22. |
 | D-06 | Το `fabric-powerbi` υπάρχει στο μητρώο προφίλ με κατάσταση `deferred`. Δεν υλοποιείται, δεν έχει sandbox και δεν μπαίνει σε golden project μέχρι ξεχωριστή φάση. |
-| D-07 | Mobile MVP παράγει Android και Windows. Το iOS μένει εκτός μέχρι να υπάρχει Mac runner. Αυτός ο υπολογιστής δεν μπορεί να υπογράψει iOS build. |
+| D-07 | Το mobile MVP παράγει μόνο Android APK. Windows desktop και iOS μένουν εκτός. Το iOS θέλει Mac runner. Το Windows target του παλιού MAUI δεν χτίζεται στο Linux sandbox. |
 | D-08 | Κύριος πάροχος: Anthropic. Μαζική εργασία κώδικα, QA και review: `claude-sonnet-5-5`. Analyst, Architect και πλάνο του Orchestrator: `claude-opus-5-5`. Φθηνές εργασίες (σύνοψη, ταξινόμηση, commit message): `claude-haiku-5-5`. |
 | D-09 | Εφεδρικός πάροχος: OpenAI. Αντίστοιχο του Sonnet: `gpt-6.2-sol`. Αντίστοιχο του Opus, μόνο όταν αποτύχει ο σχεδιασμός: `gpt-6.3-astra`. Το κλειδί OpenAI δεν χρειάζεται για να ξεκινήσει η Φάση 0. |
 | D-10 | Το `claude-fable-5-2` δεν είναι μοντέλο εκκίνησης. Μπαίνει μόνο αν τα evals δείξουν ότι το Opus 5.5 δεν φτάνει, γιατί κοστίζει τα διπλάσια του Opus. |
@@ -28,13 +28,14 @@
 | D-18 | Το quality gate διαβάζει την έξοδο του test runner. Δήλωση agent ότι «πέρασε» δεν μετράει. |
 | D-19 | Stop: όριο κόστους task, όριο επαναλήψεων, ίδιο σφάλμα τρεις φορές. Μετά το run σταματά και ζητά άνθρωπο. |
 | D-20 | Κάθε task έχει file ownership. Integrator κλείνει τα παράλληλα branches. |
-| D-21 | Πέντε κοινοί ρόλοι στο MVP: Analyst, Architect, Developer, QA, Reviewer. Επιπλέον Mobile Developer για το προφίλ MAUI. Custom agents υπάρχουν στο registry, χωρίς marketplace. |
+| D-21 | Πέντε κοινοί ρόλοι στο MVP: Analyst, Architect, Developer, QA, Reviewer. Επιπλέον Mobile Developer για το προφίλ Flutter. Custom agents υπάρχουν στο registry, χωρίς marketplace. |
+| D-22 | Αναθεώρηση 19 Δεκεμβρίου 2026. Το mobile stack του MVP είναι Flutter (Dart), όχι .NET MAUI. Το sandbox είναι Linux container με καρφιτσωμένο Flutter SDK. Το quality gate είναι `flutter test` και `flutter build apk --debug`. Δεν υπάρχει target Windows. Το προφίλ `mobile-maui` δεν επιλέγεται σε νέα project. |
 
 ## Αναβλήθηκαν
 
 | ID | Θέμα | Πότε |
 |---|---|---|
-| W-01 | Microsoft Fabric / Power BI | Μετά το factory loop και το MAUI, σε δική του φάση |
+| W-01 | Microsoft Fabric / Power BI | Μετά το factory loop και το Flutter Android, σε δική του φάση |
 | W-02 | Εγκατάσταση Docker Desktop | Μετά την ενεργοποίηση SVM στο BIOS. Βήματα στο [docker-desktop.md](../setup/docker-desktop.md) |
 | W-03 | GitHub CLI και `gh auth login` | Φάση 0 της υλοποίησης, με τον λογαριασμό του D-13 |
 | W-04 | Κλειδί Anthropic στον τοπικό secret store | Φάση 0. Δεν επικολλάται σε chat ή σε αρχείο του repo |

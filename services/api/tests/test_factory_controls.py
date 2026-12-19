@@ -55,7 +55,7 @@ def test_web_run_creates_template_tasks(client):
 
 
 def test_mobile_run_requires_api_contract(client):
-    project_id = _planned_project(client, ["mobile-maui"], mobile_target="android")
+    project_id = _planned_project(client, ["mobile-flutter"], mobile_target="android")
     response = client.post(f"/projects/{project_id}/runs")
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "missing_api_contract"

@@ -17,12 +17,12 @@ workers/
 profiles/
   web-next/             scaffold και εντολές του προφίλ
   rest-fastapi/
-  mobile-maui/
+  mobile-flutter/
   fabric-powerbi/       μόνο README ότι είναι deferred
 sandboxes/
   web-next/Dockerfile
   rest-fastapi/Dockerfile
-  mobile-maui/Dockerfile
+  mobile-flutter/Dockerfile
 evals/
   EV-WEB-01/
   EV-API-01/

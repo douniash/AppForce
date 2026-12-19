@@ -1,4 +1,4 @@
-"""Run EV-MOBILE-01: MAUI build for the declared target against the booking OpenAPI."""
+"""Run EV-MOBILE-01: Flutter Android build against the booking OpenAPI."""
 
 from __future__ import annotations
 
@@ -32,38 +32,35 @@ def _write_fixture(root: Path) -> None:
     contracts = root / "contracts"
     contracts.mkdir(parents=True, exist_ok=True)
     (contracts / "openapi.json").write_text(OPENAPI, encoding="utf-8")
-    scaffold_mobile_project(root, "android")
-    page = root / "apps" / "mobile" / "MainPage.xaml.cs"
-    if page.is_file():
-        text = page.read_text(encoding="utf-8")
-        if "/bookings" not in text:
-            page.write_text(text + "\n// consumes GET /bookings from EV-API-01\n", encoding="utf-8")
-    test = root / "apps" / "mobile" / "MobileApp.Tests" / "BookingClientTests.cs"
+    scaffold_mobile_project(root, "android", "mobile-flutter")
+    page = root / "apps" / "mobile" / "lib" / "main.dart"
+    text = page.read_text(encoding="utf-8")
+    if "/bookings" not in text:
+        page.write_text(text + "\n// consumes GET /bookings from EV-API-01\n", encoding="utf-8")
+    test = root / "apps" / "mobile" / "test" / "booking_screen_test.dart"
+    test.parent.mkdir(parents=True, exist_ok=True)
     test.write_text(
-        "using Xunit;\n"
-        "using System.IO;\n"
-        "public class BookingClientTests\n"
-        "{\n"
-        "    [Fact]\n"
-        "    public void Screen_uses_bookings_path()\n"
-        "    {\n"
-        "        var dir = new DirectoryInfo(AppContext.BaseDirectory);\n"
-        "        while (dir != null && !File.Exists(Path.Combine(dir.FullName, \"MainPage.xaml.cs\")))\n"
-        "            dir = dir.Parent;\n"
-        "        var source = File.ReadAllText(Path.Combine(dir!.FullName, \"MainPage.xaml.cs\"));\n"
-        "        Assert.Contains(\"/bookings\", source);\n"
-        "    }\n"
+        "import 'dart:io';\n"
+        "import 'package:flutter_test/flutter_test.dart';\n"
+        "import 'package:mobile_app/main.dart';\n"
+        "void main() {\n"
+        "  test('screen source uses the bookings path', () {\n"
+        "    final source = File('lib/main.dart').readAsStringSync();\n"
+        "    expect(source, contains('/bookings'));\n"
+        "    expect(bookingsPath, '/bookings');\n"
+        "  });\n"
         "}\n",
         encoding="utf-8",
     )
-    unit = test.parent / "UnitTest1.cs"
-    if unit.exists():
-        unit.unlink()
 
 
 def _run(root: Path) -> tuple[int, str]:
     image, workdir, commands = prepare_workspace(
-        "ev-mobile-01", "mobile_impl", root, mobile_target="android"
+        "ev-mobile-01",
+        "mobile_impl",
+        root,
+        mobile_target="android",
+        mobile_profile="mobile-flutter",
     )
     result = run_commands(
         project_id="ev-mobile-01",
@@ -91,10 +88,10 @@ def main() -> int:
         _write_fixture(root)
         code, detail = _run(root)
         if code != 0:
-            failures.append(f"Android MAUI build failed: {detail}")
-        broken = root / "apps" / "mobile" / "MobileApp.csproj"
+            failures.append(f"Android Flutter build failed: {detail}")
+        broken = root / "apps" / "mobile" / "pubspec.yaml"
         if broken.is_file():
-            broken.write_text("<Project></Project>\n", encoding="utf-8")
+            broken.write_text("name: broken\n", encoding="utf-8")
             fail_code, _ = _run(root)
             if fail_code == 0:
                 failures.append("Intentional mobile build failure returned exit code 0")

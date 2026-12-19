@@ -31,7 +31,7 @@
 | `analyst` | planner | όλα τα ενεργά | όχι | δεν υπάρχουν κρίσιμα ανοιχτά σημεία και υπάρχει requirement version |
 | `architect` | planner | όλα τα ενεργά | μόνο contracts και ADR | υπάρχουν OpenAPI ή screen contract και ADR |
 | `developer` | coder | web, api | ναι, μέσα στο ownership | τα tests του task περνούν στο sandbox |
-| `mobile_developer` | coder | mobile | ναι, μέσα στο ownership | το MAUI build του task περνά |
+| `mobile_developer` | coder | mobile | ναι, μέσα στο ownership | το Flutter test και το Android APK build του task περνούν |
 | `qa` | coder | όλα τα ενεργά | μόνο tests | υπάρχει test report με exit code |
 | `reviewer` | planner | όλα τα ενεργά | όχι | υπάρχει απόφαση approve ή request changes |
 

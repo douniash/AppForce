@@ -43,7 +43,7 @@ erDiagram
 |---|---|---|
 | `web-next` | active | node |
 | `rest-fastapi` | active | python |
-| `mobile-maui` | active | `android`, `windows` |
+| `mobile-flutter` | active | `android` |
 | `fabric-powerbi` | deferred | κανένα |
 
 Πεδία ακόμα: `test_command`, `build_command`, `sandbox_image`, `contract_artifact_type`.
@@ -54,7 +54,7 @@ erDiagram
 |---|---|---|---|---|
 | `web-next` | `npm test` | `npm run build` | `node:22` | `screen_contract` |
 | `rest-fastapi` | `pytest` | `ruff check .` | `python:3.12-slim` | `openapi` |
-| `mobile-maui` | `dotnet test` | `dotnet build -f <target-tfm>` | `mcr.microsoft.com/dotnet/sdk:8.0` | `screen_contract` |
+| `mobile-flutter` | `flutter test` | `flutter build apk --debug` | `appforge-mobile-flutter` | `screen_contract` |
 | `fabric-powerbi` | — | — | — | `semantic_model` |
 
 ### projects
@@ -65,7 +65,7 @@ erDiagram
 
 ### project_profiles
 
-`project_id`, `profile_key`, `target` (nullable, για mobile `android` ή `windows`).
+`project_id`, `profile_key`, `target` (nullable, για mobile μόνο `android`).
 
 ### requirement_versions
 

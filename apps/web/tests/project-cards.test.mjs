@@ -9,6 +9,7 @@ import {
 
 test("project cards use real profile types and status tabs", () => {
   assert.equal(projectType([{ profile_key: "web-next" }, { profile_key: "rest-fastapi" }]), "Web application");
+  assert.equal(projectType([{ profile_key: "mobile-flutter" }]), "Mobile app");
   assert.equal(projectType([{ profile_key: "mobile-maui" }]), "Mobile app");
   assert.equal(projectType([{ profile_key: "rest-fastapi" }]), "API");
   assert.equal(matchesProjectTab("planned", "progress"), true);

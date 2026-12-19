@@ -858,6 +858,96 @@ label {
   background: #0f1419;
 }
 
+.factory-task.is-live {
+  border-color: rgba(52, 211, 153, 0.55);
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.18);
+  animation: activity-glow 1.4s ease-in-out infinite;
+}
+
+.project-activity {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  margin-top: 0.85rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(15, 20, 25, 0.72);
+}
+
+.project-activity p,
+.project-card-activity {
+  margin: 0.15rem 0 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.project-card-activity {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.65rem 0 0;
+}
+
+.activity-dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-top: 0.28rem;
+  border-radius: 50%;
+  background: #64748b;
+  flex-shrink: 0;
+}
+
+.project-card-activity .activity-dot {
+  margin-top: 0;
+}
+
+.activity-working .activity-dot,
+.activity-dot.is-live {
+  background: var(--ok);
+}
+
+.activity-dot.is-live {
+  animation: pulse-dot 1s ease-in-out infinite;
+}
+
+.activity-stopped .activity-dot {
+  background: var(--warn);
+}
+
+.activity-paused .activity-dot {
+  background: #38bdf8;
+}
+
+.activity-done .activity-dot {
+  background: var(--ok);
+}
+
+.activity-working {
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+.activity-stopped {
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+@keyframes activity-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.12);
+  }
+  50% {
+    box-shadow: 0 0 16px rgba(52, 211, 153, 0.28);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-dot.is-live,
+  .factory-task.is-live {
+    animation: none;
+  }
+}
+
 .factory-task-row {
   display: flex;
   flex-wrap: wrap;

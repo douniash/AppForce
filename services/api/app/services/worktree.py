@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import fnmatch
+import shutil
 import subprocess
 from pathlib import Path
 
 from sqlalchemy.orm import Session
 
 from app.models.tables import Project, RepositoryBinding, Task, WorkflowRun
-from app.services.github_publish import PublishError, _ensure_local_repo, _ensure_remote, _owner, github_ready
+from app.services.github_publish import (
+    PublishError,
+    _ensure_local_repo,
+    _ensure_remote,
+    _owner,
+    ensure_develop_branch,
+    github_ready,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 WORKTREES_ROOT = _REPO_ROOT / "data" / "worktrees"
@@ -96,9 +104,10 @@ def _matches(rel: str, globs: list[str]) -> bool:
 
 
 def ownership_for(task: Task) -> list[str]:
-    if task.key in ("api_contract", "screen_contract"):
+    key = task.source_key or task.key
+    if key in ("api_contract", "screen_contract"):
         return list(_ARCHITECT_GLOBS)
-    if task.key == "integrate_fix":
+    if task.key == "integrate_fix" or key == "integrate_fix":
         return list(task.ownership_globs or [])
     return list(task.ownership_globs or [])
 
@@ -123,12 +132,23 @@ def ensure_project_repo(db: Session, project: Project) -> Path:
         )
         db.add(binding)
         db.commit()
+    try:
+        ensure_develop_branch(
+            project,
+            binding.github_owner,
+            binding.github_repo,
+            binding.remote_url,
+        )
+    except PublishError as exc:
+        raise WorktreeError(str(exc)) from exc
     local = REPOS_ROOT / project.id
+    if local.exists() and not (local / ".git").is_dir():
+        shutil.rmtree(local)
     if not (local / ".git").is_dir():
         local.parent.mkdir(parents=True, exist_ok=True)
         _git_clone(binding.remote_url, local)
     else:
-        _ensure_local_repo(project, binding.github_owner, binding.github_repo)
+        _ensure_local_repo(project, binding.github_owner, binding.github_repo, binding.remote_url)
     _git(local, ["fetch", "origin", "develop"])
     return local
 
@@ -142,6 +162,8 @@ def _git_clone(remote_url: str, local: Path) -> None:
         check=False,
     )
     if result.returncode != 0:
+        if local.exists():
+            shutil.rmtree(local, ignore_errors=True)
         detail = (result.stderr or result.stdout or "git clone failed").strip()
         raise WorktreeError(detail[:1500])
 
@@ -168,8 +190,13 @@ def prepare_task_worktree(db: Session, project: Project, run: WorkflowRun, task:
     base = "develop"
     if task.key == "integrate_fix" and _branch_exists(repo, integration_branch(run)):
         base = integration_branch(run)
-    parent_key = _BASE_TASK.get(task.key)
-    if parent_key:
+    lookup_key = task.source_key or task.key
+    if task.source_key:
+        original = next((item for item in run.tasks if item.key == task.source_key), None)
+        if original and _branch_exists(repo, task_branch(original)):
+            base = task_branch(original)
+    parent_key = _BASE_TASK.get(lookup_key)
+    if parent_key and base == "develop":
         parent = next((item for item in run.tasks if item.key == parent_key), None)
         if parent and _branch_exists(repo, task_branch(parent)):
             base = task_branch(parent)

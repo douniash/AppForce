@@ -50,15 +50,17 @@ def test_unknown_profile_is_rejected(client):
     assert response.json()["error"]["code"] == "unknown_profile"
 
 
-def test_mobile_profile_requires_target(client):
-    missing = _create(client, profiles=["mobile-maui"])
-    assert missing.status_code == 422
-    assert missing.json()["error"]["code"] == "mobile_target_required"
+def test_deferred_maui_profile_is_rejected(client):
+    response = _create(client, profiles=["mobile-maui"], mobile_target="android")
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "deferred_profile"
 
-    created = _create(client, name="Mobile", profiles=["mobile-maui"], mobile_target="android")
+
+def test_mobile_profile_defaults_to_android(client):
+    created = _create(client, name="Mobile", profiles=["mobile-flutter"])
     assert created.status_code == 201
     profiles = created.json()["profiles"]
-    assert profiles == [{"profile_key": "mobile-maui", "target": "android"}]
+    assert profiles == [{"profile_key": "mobile-flutter", "target": "android"}]
 
 
 def test_budget_cannot_drop_below_spend(client):
@@ -129,6 +131,8 @@ def test_project_list_reports_latest_run_progress(client):
     assert listed["progress_percent"] == 50
     assert listed["running_agents"] == 1
     assert listed["agent_count"] == 2
+    assert listed["latest_run_status"] == "running"
+    assert listed["active_task_title"] == "Web"
     fetched = client.get(f"/projects/{project_id}").json()
     assert fetched["progress_percent"] == 50
     assert fetched["agent_count"] == 2

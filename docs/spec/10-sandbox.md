@@ -12,12 +12,12 @@
 |---|---|---|
 | `web-next` | `node:22` | `npm ci`, `npm test`, `npm run lint`, `npm run build` |
 | `rest-fastapi` | `python:3.12-slim` | `pip install -r requirements.txt`, `pytest`, `ruff check` |
-| `mobile-maui` | `mcr.microsoft.com/dotnet/sdk:8.0` | `dotnet restore`, `dotnet test`, `dotnet build -f net8.0-android` ή `-f net8.0-windows` ανάλογα με το target |
+| `mobile-flutter` | `appforge-mobile-flutter` (Linux, καρφιτσωμένο Flutter SDK και Android SDK) | `flutter pub get`, `flutter test`, `flutter build apk --debug` |
 | `fabric-powerbi` | καμία | καμία, μέχρι τη φάση Fabric |
 
 Οι ετικέτες εκδόσεων καρφιτσώνονται στο repository των sandboxes και αλλάζουν με πρόθεση. Το `latest` δεν χρησιμοποιείται.
 
-Το iOS framework (`net8.0-ios`) δεν είναι επιτρεπόμενη εντολή σε αυτόν τον υπολογιστή.
+Εντολές `flutter build windows`, `flutter build ios` και υπογραφή APK για κατάστημα δεν επιτρέπονται σε αυτόν τον υπολογιστή.
 
 ## 10.3 Όρια
 

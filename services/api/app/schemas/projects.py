@@ -19,7 +19,7 @@ class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     category: ProjectCategory = "new_application"
     profiles: list[str] = Field(min_length=1)
-    mobile_target: Literal["android", "windows"] | None = None
+    mobile_target: Literal["android"] | None = None
     budget_eur: float = Field(default=50.0, gt=0, le=10000)
     autonomy: ProjectAutonomy = "semi_autonomous"
 
@@ -41,6 +41,8 @@ class ProjectOut(BaseModel):
     progress_percent: float = 0.0
     running_agents: int = 0
     agent_count: int = 0
+    latest_run_status: str | None = None
+    active_task_title: str | None = None
     open_approvals: int = 0
     pending_involvement: int = 0
     cost_month_eur: float = 0.0

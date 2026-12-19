@@ -12,6 +12,7 @@ import {
   matchesProjectType,
   projectType,
 } from "@/lib/project-cards.mjs";
+import { cardActivity } from "@/lib/project-activity.mjs";
 
 type Project = {
   id: string;
@@ -22,6 +23,9 @@ type Project = {
   cost_month_eur: number;
   progress_percent: number;
   agent_count: number;
+  running_agents: number;
+  latest_run_status: string | null;
+  active_task_title: string | null;
   updated_at: string;
   profiles: { profile_key: string; target?: string | null }[];
 };
@@ -39,7 +43,6 @@ export function ProjectList() {
   const [web, setWeb] = useState(true);
   const [apiProfile, setApiProfile] = useState(true);
   const [mobile, setMobile] = useState(false);
-  const [mobileTarget, setMobileTarget] = useState("android");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -62,6 +65,10 @@ export function ProjectList() {
 
   useEffect(() => {
     void load();
+    const timer = window.setInterval(() => {
+      void load();
+    }, 4000);
+    return () => window.clearInterval(timer);
   }, [load]);
 
   const statuses = useMemo(
@@ -84,7 +91,7 @@ export function ProjectList() {
     const profiles: string[] = [];
     if (web) profiles.push("web-next");
     if (apiProfile) profiles.push("rest-fastapi");
-    if (mobile) profiles.push("mobile-maui");
+    if (mobile) profiles.push("mobile-flutter");
     if (profiles.length === 0) {
       setError("Select at least one profile");
       return;
@@ -96,7 +103,7 @@ export function ProjectList() {
         name,
         category: "new_application",
         profiles,
-        mobile_target: mobile ? mobileTarget : null,
+        mobile_target: mobile ? "android" : null,
         budget_eur: 50,
         autonomy: "semi_autonomous",
       });
@@ -155,23 +162,11 @@ export function ProjectList() {
             <div className="field">
               <label>
                 <input type="checkbox" checked={mobile} onChange={(e) => setMobile(e.target.checked)} />{" "}
-                mobile-maui
+                mobile-flutter
               </label>
             </div>
-            {mobile && (
-              <div className="field">
-                <label htmlFor="mobile-target">Mobile target</label>
-                <select
-                  id="mobile-target"
-                  value={mobileTarget}
-                  onChange={(e) => setMobileTarget(e.target.value)}
-                >
-                  <option value="android">android</option>
-                  <option value="windows">windows</option>
-                </select>
-              </div>
-            )}
-            <p className="muted">fabric-powerbi is deferred and cannot be selected.</p>
+            {mobile && <p className="muted">Mobile target: android</p>}
+            <p className="muted">fabric-powerbi and mobile-maui are deferred and cannot be selected.</p>
             <button type="submit" disabled={loading}>
               {loading ? "Creating…" : "Create project"}
             </button>
@@ -253,7 +248,9 @@ export function ProjectList() {
         <p className="muted">No projects match this search.</p>
       ) : view === "grid" ? (
         <div className="project-card-grid">
-          {visibleProjects.map((project) => (
+          {visibleProjects.map((project) => {
+            const activity = cardActivity(project);
+            return (
             <Link key={project.id} href={`/projects/${project.id}`} className="project-card">
               <div className="project-card-top">
                 <span className="project-card-icon" aria-hidden>
@@ -265,6 +262,13 @@ export function ProjectList() {
                 </div>
                 <span className={`project-status status-${project.status}`}>{project.status}</span>
               </div>
+              <p className={`project-card-activity activity-${activity.state}`}>
+                <span className={`activity-dot ${activity.animate ? "is-live" : ""}`} aria-hidden />
+                <span>
+                  {activity.label}
+                  {activity.state !== "idle" ? ` · ${activity.detail}` : ""}
+                </span>
+              </p>
               <p className="project-card-copy muted">
                 {project.profiles
                   .map((profile) =>
@@ -289,7 +293,8 @@ export function ProjectList() {
                 </span>
               </div>
             </Link>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <div className="card">

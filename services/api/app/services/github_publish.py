@@ -113,6 +113,7 @@ def _ensure_remote(owner: str, project: Project) -> tuple[str, str]:
         repo = f"{base}-{suffix}"
         suffix += 1
     _gh(["repo", "create", f"{owner}/{repo}", "--private", "--disable-wiki"])
+    ensure_develop_branch(project, owner, repo)
     return owner, repo
 
 
@@ -134,9 +135,16 @@ def _copy_workspace(project_id: str, dest: Path) -> None:
         shutil.copy2(path, target)
 
 
-def _ensure_local_repo(project: Project, owner: str, repo: str) -> Path:
+def _ensure_local_repo(
+    project: Project,
+    owner: str,
+    repo: str,
+    remote_url: str | None = None,
+) -> Path:
     local = REPOS_ROOT / project.id
-    remote = f"https://github.com/{owner}/{repo}.git"
+    remote = remote_url or f"https://github.com/{owner}/{repo}.git"
+    if local.exists() and not (local / ".git").is_dir():
+        shutil.rmtree(local)
     if not (local / ".git").is_dir():
         local.mkdir(parents=True, exist_ok=True)
         _git(local, ["init", "-b", "develop"])
@@ -145,6 +153,51 @@ def _ensure_local_repo(project: Project, owner: str, repo: str) -> Path:
         remotes = _git(local, ["remote"])
         if "origin" not in remotes.split():
             _git(local, ["remote", "add", "origin", remote])
+    return local
+
+
+def ensure_develop_branch(
+    project: Project,
+    owner: str,
+    repo: str,
+    remote_url: str | None = None,
+) -> Path:
+    remote = remote_url or f"https://github.com/{owner}/{repo}.git"
+    local = _ensure_local_repo(project, owner, repo, remote)
+    if _remote_has_branch(local, "develop"):
+        _git(local, ["fetch", "origin", "develop"])
+        return local
+
+    _git(local, ["checkout", "-B", "develop"])
+    readme = local / "README.md"
+    if not readme.exists():
+        readme.write_text(
+            f"# {project.name}\n\nIntegration branch for AppForge. Application changes arrive by pull request.\n",
+            encoding="utf-8",
+        )
+    has_head = True
+    try:
+        _git(local, ["rev-parse", "--verify", "HEAD"])
+    except PublishError:
+        has_head = False
+    if _git(local, ["status", "--porcelain"]) or not has_head:
+        _git(local, ["add", "README.md"])
+        _git(
+            local,
+            [
+                "-c",
+                "user.name=AppForge",
+                "-c",
+                "user.email=noreply@users.noreply.github.com",
+                "commit",
+                "-m",
+                "Start the develop branch",
+            ],
+        )
+    _assert_not_protected("develop")
+    _git(local, ["push", "-u", "origin", "develop"])
+    if "github.com" in remote:
+        _gh(["repo", "edit", f"{owner}/{repo}", "--default-branch", "develop"])
     return local
 
 
@@ -221,36 +274,9 @@ def publish_run_pull_request(db: Session, run: WorkflowRun) -> RepositoryBinding
         db.add(binding)
         db.commit()
 
-    local = _ensure_local_repo(project, owner, repo)
-    # _ensure_develop calls _owner again for repo edit; keep owner from the binding path.
-    if _remote_has_branch(local, "develop"):
-        _git(local, ["fetch", "origin", "develop"])
-        _git(local, ["checkout", "-B", "develop", "origin/develop"])
-    else:
-        _git(local, ["checkout", "-B", "develop"])
-        readme = local / "README.md"
-        if not readme.exists():
-            readme.write_text(
-                f"# {project.name}\n\nIntegration branch for AppForge. Application changes arrive by pull request.\n",
-                encoding="utf-8",
-            )
-        if _git(local, ["status", "--porcelain"]):
-            _git(local, ["add", "README.md"])
-            _git(
-                local,
-                [
-                    "-c",
-                    "user.name=AppForge",
-                    "-c",
-                    "user.email=noreply@users.noreply.github.com",
-                    "commit",
-                    "-m",
-                    "Start the develop branch",
-                ],
-            )
-        _assert_not_protected("develop")
-        _git(local, ["push", "-u", "origin", "develop"])
-        _gh(["repo", "edit", f"{owner}/{repo}", "--default-branch", "develop"])
+    local = ensure_develop_branch(project, owner, repo, binding.remote_url)
+    _git(local, ["fetch", "origin", "develop"])
+    _git(local, ["checkout", "-B", "develop", "origin/develop"])
 
     from app.services.worktree import integration_branch
 

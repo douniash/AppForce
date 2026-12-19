@@ -59,6 +59,36 @@ def test_platform_status_and_inbox(client):
     assert payload["open_approvals_total"] == 0
     assert payload["pending_answers_total"] == 0
 
+    created = client.post(
+        "/projects",
+        json={
+            "name": "Needs approval",
+            "category": "new_application",
+            "profiles": ["rest-fastapi"],
+            "budget_eur": 50,
+        },
+    )
+    assert created.status_code == 201
+    from app.db import SessionLocal
+    from app.models.tables import Approval
+
+    db = SessionLocal()
+    try:
+        db.add(
+            Approval(
+                project_id=created.json()["id"],
+                type="architecture",
+                status="open",
+                notes="Review the API contract",
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    inbox = client.get("/platform/inbox")
+    assert inbox.json()["open_approvals_total"] == 1
+
 
 def test_empty_approvals_and_notifications(client):
     approvals = client.get("/approvals")

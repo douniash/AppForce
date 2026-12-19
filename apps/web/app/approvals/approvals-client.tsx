@@ -59,6 +59,7 @@ export function ApprovalsClient() {
         decision,
         notes: rejectNotes[id] || null,
       });
+      window.dispatchEvent(new CustomEvent("inbox-changed"));
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Decision failed");

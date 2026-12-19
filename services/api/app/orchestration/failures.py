@@ -21,10 +21,76 @@ _DEFECT_OWNER = {
     "web_impl": "web_impl",
     "integrate_fix": "integrate_fix",
 }
+_IMPLEMENTATION_KEYS = frozenset(_DEFECT_OWNER.values())
+_ARCHITECT_KEYS = frozenset({"api_contract", "screen_contract"})
 
 
-def _open_defect(db: Session, run: WorkflowRun, task: Task, detail: str) -> Task:
-    owner_key = task.source_key or _DEFECT_OWNER.get(task.key, task.key)
+def developer_owner_key(task: Task) -> str | None:
+    """Return the implementation task a defect should repair, or None for architect/review work."""
+    if task.source_key:
+        return task.source_key if task.source_key in _IMPLEMENTATION_KEYS else None
+    mapped = _DEFECT_OWNER.get(task.key)
+    if mapped:
+        return mapped
+    if task.key in _IMPLEMENTATION_KEYS:
+        return task.key
+    return None
+
+
+def cancel_architect_defects(db: Session, run: WorkflowRun, source_key: str | None = None) -> int:
+    """Developer tasks cannot rewrite an architect contract. Drop leftovers once that work is done."""
+    cancelled = 0
+    for item in run.tasks:
+        if not item.source_key or item.source_key not in _ARCHITECT_KEYS:
+            continue
+        if source_key and item.source_key != source_key:
+            continue
+        if item.status in ("passed", "cancelled"):
+            continue
+        item.status = "cancelled"
+        item.finished_at = _utcnow()
+        item.last_error = "Cancelled: architect tasks stay with the architect."
+        settle_task(db, item)
+        cancelled += 1
+    return cancelled
+
+
+def _block_for_retry(db: Session, run: WorkflowRun, task: Task, detail: str) -> None:
+    task.status = "blocked"
+    task.last_error = detail[:2000]
+    task.finished_at = _utcnow()
+    already_open = db.scalar(
+        select(Approval.id).where(
+            Approval.task_id == task.id,
+            Approval.type == "stagnation",
+            Approval.status == "open",
+        )
+    )
+    if not already_open:
+        db.add(
+            Approval(
+                project_id=run.project_id,
+                requirement_version_id=run.requirement_version_id,
+                task_id=task.id,
+                type="stagnation",
+                status="open",
+                notes=f"Retries exhausted. {detail[:400]}",
+            )
+        )
+        notify_once(
+            db,
+            project_id=run.project_id,
+            type=f"task.stagnation.{task.id[:8]}",
+            title=f"Task blocked: {task.key}",
+            body="Retries are exhausted. Approve to retry the blocked task.",
+        )
+    run.status = "blocked"
+
+
+def _open_defect(db: Session, run: WorkflowRun, task: Task, detail: str) -> Task | None:
+    owner_key = developer_owner_key(task)
+    if not owner_key:
+        return None
     owner = next((item for item in run.tasks if item.key == owner_key), task)
     existing = next(
         (
@@ -37,11 +103,12 @@ def _open_defect(db: Session, run: WorkflowRun, task: Task, detail: str) -> Task
     if existing:
         return existing
     count = sum(1 for item in run.tasks if item.source_key == owner_key) + 1
+    agent_key = owner.agent_key if owner.agent_key in ("developer", "mobile_developer") else "developer"
     defect = Task(
         run_id=run.id,
         key=f"fix-{owner_key}-{count}"[:64],
         title=f"Fix {owner_key}",
-        agent_key="developer",
+        agent_key=agent_key,
         status="ready",
         ownership_globs=list(owner.ownership_globs or []),
         source_key=owner_key,
@@ -74,6 +141,8 @@ def handle_task_failure(
         task.error_repeat_count = 1
     task.last_error = detail[:2000]
     task.finished_at = _utcnow()
+    if task.agent_key in ("developer", "mobile_developer", "qa"):
+        task.checkpoint_id = None
     settle_task(db, task)
 
     if (task.error_repeat_count or 0) >= 3:
@@ -116,6 +185,10 @@ def handle_task_failure(
         run.finished_at = None
         return
 
+    if developer_owner_key(task) is None:
+        _block_for_retry(db, run, task, detail)
+        return
+
     _open_defect(db, run, task, detail)
     task.status = "blocked"
     task.last_error = f"waiting_for_defect: {detail[:1800]}"
@@ -130,6 +203,8 @@ def on_task_finished(db: Session, task_id: str) -> None:
     run = _load_run(db, task.run_id)
     if not run:
         return
+    if task.key in _ARCHITECT_KEYS and task.status == "passed":
+        cancel_architect_defects(db, run, task.key)
     if task.source_key and task.status == "passed":
         original = next((item for item in run.tasks if item.key == task.source_key), None)
         if original and original.status == "blocked" and (original.last_error or "").startswith("waiting_for_defect:"):

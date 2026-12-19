@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import shlex
+import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,16 +18,17 @@ _REPO_ROOT = Path(__file__).resolve().parents[4]  # services/api/app/services ->
 WORKSPACES_ROOT = _REPO_ROOT / "data" / "workspaces"
 
 
-def _mobile_profile() -> dict:
-    return load_profile("mobile-maui")
+def _mobile_profile(profile_key: str = "mobile-flutter") -> dict:
+    return load_profile(profile_key)
 
 
-MOBILE_DOCKERFILE = _REPO_ROOT / _mobile_profile()["dockerfile"]
-MOBILE_IMAGE = _mobile_profile()["image"]
+def _mobile_image_paths(profile_key: str) -> tuple[Path, str]:
+    profile = _mobile_profile(profile_key)
+    return _REPO_ROOT / profile["dockerfile"], profile["image"]
 
 # Below the spec ceiling (4 CPU / 8 GB) so a first pull does not starve the host.
 _CPUS = "2"
-_MEMORY = "2g"
+_MEMORY = "4g"
 _PIDS = "256"
 _OUTPUT_LIMIT = 200_000
 
@@ -54,23 +56,24 @@ def _write_if_missing(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
 
 
-def ensure_mobile_image() -> str:
-    """Build the pinned MAUI Android image from the .NET 8 SDK when it is missing."""
+def ensure_mobile_image(profile_key: str = "mobile-flutter") -> str:
+    """Build the pinned mobile sandbox image when it is missing."""
     from app.services.docker_status import docker_executable
 
+    dockerfile, image = _mobile_image_paths(profile_key)
     exe = docker_executable()
     if not exe:
         raise RuntimeError("sandbox_unavailable: Docker CLI not installed")
     inspect = subprocess.run(
-        [exe, "image", "inspect", MOBILE_IMAGE],
+        [exe, "image", "inspect", image],
         capture_output=True,
         text=True,
         check=False,
     )
     if inspect.returncode == 0:
-        return MOBILE_IMAGE
+        return image
     built = subprocess.run(
-        [exe, "build", "-t", MOBILE_IMAGE, "-f", str(MOBILE_DOCKERFILE), str(MOBILE_DOCKERFILE.parent)],
+        [exe, "build", "-t", image, "-f", str(dockerfile), str(dockerfile.parent)],
         capture_output=True,
         text=True,
         check=False,
@@ -78,18 +81,67 @@ def ensure_mobile_image() -> str:
     if built.returncode != 0:
         detail = (built.stderr or built.stdout or "mobile image build failed").strip()
         raise RuntimeError(detail[-1500:])
-    return MOBILE_IMAGE
+    return image
 
 
-def scaffold_mobile_project(root: Path, target: str | None) -> None:
-    """Create a MAUI app and a small test project when apps/mobile has no csproj."""
+def detect_mobile_profile(root: Path, requested: str | None = None) -> str:
+    mobile_root = root / "apps" / "mobile"
+    if mobile_root.is_dir() and (mobile_root / "pubspec.yaml").is_file():
+        return "mobile-flutter"
+    if mobile_root.is_dir() and any(mobile_root.rglob("*.csproj")):
+        return "mobile-maui"
+    if requested in ("mobile-flutter", "mobile-maui"):
+        return requested
+    return "mobile-flutter"
+
+
+def scaffold_flutter_project(root: Path) -> None:
+    """Create a Flutter Android app and the booking screen test when pubspec.yaml is absent."""
+    mobile_root = root / "apps" / "mobile"
+    created = not (mobile_root / "pubspec.yaml").is_file()
+    if created:
+        image = ensure_mobile_image("mobile-flutter")
+        mobile_root.mkdir(parents=True, exist_ok=True)
+        script = _mobile_profile("mobile-flutter")["scaffold_command"]
+        result = run_command(
+            project_id="mobile-scaffold",
+            image=image,
+            workdir="/workspace/apps/mobile",
+            command=["sh", "-c", script],
+            timeout_seconds=300,
+            host_root=root,
+        )
+        if result.exit_code != 0:
+            detail = (result.stderr or result.stdout or "flutter scaffold failed").strip()
+            raise RuntimeError(detail[-1500:])
+    _write_flutter_scaffold_files(mobile_root, overwrite=created)
+
+
+def _write_flutter_scaffold_files(mobile_root: Path, *, overwrite: bool) -> None:
+    for relative in ("lib/main.dart", "test/booking_screen_test.dart"):
+        path = mobile_root / relative
+        if overwrite or not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(scaffold_text("mobile-flutter", relative), encoding="utf-8")
+    widget_test = mobile_root / "test" / "widget_test.dart"
+    if widget_test.exists():
+        widget_test.unlink()
+
+
+def scaffold_mobile_project(root: Path, target: str | None, profile_key: str | None = None) -> None:
+    """Create the mobile app for the project profile when the worktree has no mobile sources."""
+    chosen = detect_mobile_profile(root, profile_key)
+    if chosen == "mobile-flutter":
+        scaffold_flutter_project(root)
+        return
     mobile_root = root / "apps" / "mobile"
     if mobile_root.is_dir() and any(mobile_root.rglob("*.csproj")):
+        repair_mobile_tests(root)
         return
-    image = ensure_mobile_image()
+    image = ensure_mobile_image("mobile-maui")
     mobile_root.mkdir(parents=True, exist_ok=True)
     tfm = mobile_tfm(target)
-    script = _mobile_profile()["scaffold_command"]
+    script = _mobile_profile("mobile-maui")["scaffold_command"]
     result = run_command(
         project_id="mobile-scaffold",
         image=image,
@@ -120,11 +172,93 @@ def scaffold_mobile_project(root: Path, target: str | None) -> None:
                 "</Project>",
             )
         csproj.write_text(text, encoding="utf-8")
+    repair_mobile_tests(root)
+
+
+def repair_mobile_tests(root: Path) -> None:
+    """Make the MAUI test project compile: xunit package, global using, and using Xunit in test files."""
+    mobile_root = root / "apps" / "mobile"
+    if not mobile_root.is_dir():
+        return
+    test_projects = [path for path in mobile_root.rglob("*.csproj") if "test" in path.name.lower()]
+    for csproj in test_projects:
+        text = csproj.read_text(encoding="utf-8")
+        changed = False
+        if "xunit" not in text.lower():
+            text = text.replace(
+                "</Project>",
+                "  <ItemGroup>\n"
+                '    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />\n'
+                '    <PackageReference Include="xunit" Version="2.5.3" />\n'
+                '    <PackageReference Include="xunit.runner.visualstudio" Version="2.5.3" />\n'
+                "  </ItemGroup>\n"
+                "</Project>",
+            )
+            changed = True
+        if 'Include="Xunit"' not in text:
+            text = text.replace(
+                "</Project>",
+                '  <ItemGroup>\n    <Using Include="Xunit" />\n  </ItemGroup>\n</Project>',
+            )
+            changed = True
+        if changed:
+            csproj.write_text(text, encoding="utf-8")
+        for source in csproj.parent.glob("*.cs"):
+            body = source.read_text(encoding="utf-8")
+            needs_xunit = "[Fact]" in body or "[Theory]" in body or "Assert." in body
+            has_using = "using Xunit;" in body or "global using Xunit;" in body
+            if needs_xunit and not has_using:
+                source.write_text("using Xunit;\n" + body, encoding="utf-8")
+    repair_mobile_app(root)
+
+
+def repair_mobile_app(root: Path) -> None:
+    """Keep MAUI platform files next to the app project so Android builds can find the manifest."""
+    mobile_root = root / "apps" / "mobile"
+    if not mobile_root.is_dir():
+        return
+    app_projects = [
+        path
+        for path in mobile_root.rglob("*.csproj")
+        if "test" not in path.name.lower()
+    ]
+    if not app_projects:
+        return
+    app_csproj = sorted(app_projects, key=lambda path: len(path.parts))[-1]
+    app_dir = app_csproj.parent
+    for folder in ("Platforms", "Resources"):
+        source = mobile_root / folder
+        target = app_dir / folder
+        if source.is_dir() and source.resolve() != target.resolve() and not target.exists():
+            shutil.copytree(source, target)
+    manifest = app_dir / "Platforms" / "Android" / "AndroidManifest.xml"
+    if not manifest.is_file():
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(
+            """<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application android:allowBackup="true" android:supportsRtl="true"></application>
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.INTERNET" />
+</manifest>
+""",
+            encoding="utf-8",
+        )
+    text = app_csproj.read_text(encoding="utf-8")
+    if "Microsoft.Maui.Controls" not in text:
+        text = text.replace(
+            "</Project>",
+            "  <ItemGroup>\n"
+            '    <PackageReference Include="Microsoft.Maui.Controls" Version="8.0.100" />\n'
+            "  </ItemGroup>\n"
+            "</Project>",
+        )
+        app_csproj.write_text(text, encoding="utf-8")
 
 
 def mobile_tfm(target: str | None) -> str:
     key = (target or "android").strip().lower()
-    targets = _mobile_profile()["targets"]
+    targets = _mobile_profile("mobile-maui")["targets"]
     if key not in targets:
         raise RuntimeError(f"Unsupported mobile target: {target}")
     return targets[key]
@@ -136,10 +270,13 @@ def prepare_workspace(
     root: Path | None = None,
     *,
     mobile_target: str | None = None,
+    mobile_profile: str | None = None,
 ) -> tuple[str, str, list[list[str]]]:
     """Return image, container workdir, and argv list. Scaffold only files that are absent."""
     root = root or workspace_dir(project_id)
-    profile_key, task_spec = profile_for_task(task_key)
+    profile_key, task_spec = profile_for_task(task_key, mobile_profile)
+    if task_key in ("mobile_impl", "qa_mobile"):
+        profile_key = detect_mobile_profile(root, mobile_profile or profile_key)
     profile = load_profile(profile_key)
 
     if profile_key == "web-next":
@@ -156,7 +293,15 @@ def prepare_workspace(
             commands.append(list(rules["build_if_script"]))
         return profile["image"], profile["workdir"], commands
 
+    if profile_key == "mobile-flutter":
+        mobile_root = root / "apps" / "mobile"
+        if not (mobile_root / "pubspec.yaml").is_file():
+            raise RuntimeError("apps/mobile has no Flutter project")
+        commands = [list(command) for command in profile["commands"].values()]
+        return ensure_mobile_image("mobile-flutter"), profile["workdir"], commands
+
     if profile_key == "mobile-maui":
+        repair_mobile_tests(root)
         tfm = mobile_tfm(mobile_target)
         mobile_root = root / "apps" / "mobile"
         projects = sorted(mobile_root.rglob("*.csproj")) if mobile_root.is_dir() else []
@@ -180,7 +325,7 @@ def prepare_workspace(
                 )
             )
         commands.append(_fill_command(templates["build"], app=app_file, tfm=tfm))
-        return ensure_mobile_image(), profile["workdir"], commands
+        return ensure_mobile_image("mobile-maui"), profile["workdir"], commands
 
     assert task_spec is not None
     for relative in task_spec["scaffold_files"]:

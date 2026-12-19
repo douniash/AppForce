@@ -23,7 +23,7 @@ from app.services.docker_status import docker_available
 
 def _template_for_project(project: Project) -> str:
     keys = {item.profile_key for item in project.profiles}
-    if "mobile-maui" in keys and "web-next" not in keys:
+    if ("mobile-flutter" in keys or "mobile-maui" in keys) and "web-next" not in keys:
         return "new_mobile"
     return "new_web_api"
 

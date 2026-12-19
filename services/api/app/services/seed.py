@@ -37,12 +37,21 @@ STACK_ROWS = [
         "contract_artifact_type": "openapi",
     },
     {
-        "key": "mobile-maui",
+        "key": "mobile-flutter",
         "status": "active",
+        "targets": ["android"],
+        "test_command": "flutter test",
+        "build_command": "flutter build apk --debug",
+        "sandbox_image": "appforge-mobile-flutter:3.50.3",
+        "contract_artifact_type": "screen_contract",
+    },
+    {
+        "key": "mobile-maui",
+        "status": "deferred",
         "targets": ["android", "windows"],
         "test_command": "dotnet test",
         "build_command": "dotnet build -f <target-tfm>",
-        "sandbox_image": "mcr.microsoft.com/dotnet/sdk:8.0",
+        "sandbox_image": "appforge-mobile-maui:8.0",
         "contract_artifact_type": "screen_contract",
     },
     {
@@ -101,10 +110,10 @@ def _agent_profiles(key: str) -> list[str]:
     if key in ("developer",):
         return ["web-next", "rest-fastapi"]
     if key == "mobile_developer":
-        return ["mobile-maui"]
+        return ["mobile-flutter", "mobile-maui"]
     if key == "data_bi":
         return []
-    return ["web-next", "rest-fastapi", "mobile-maui"]
+    return ["web-next", "rest-fastapi", "mobile-flutter", "mobile-maui"]
 
 
 def _prompt_for(key: str, role: str) -> str:
@@ -171,6 +180,8 @@ def ensure_seed_data(db: Session) -> None:
                     created_by="system",
                 )
             )
+        else:
+            agent.allowed_profiles = _agent_profiles(key)
 
     for spec in (NEW_WEB_API_TEMPLATE, NEW_MOBILE_TEMPLATE):
         template = db.get(WorkflowTemplate, spec["key"])

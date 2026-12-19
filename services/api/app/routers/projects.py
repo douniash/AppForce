@@ -20,9 +20,15 @@ from app.services.inbox import involvement_counts_for_projects, open_approval_co
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-def _latest_run_stats(db: Session, project_ids: list[str]) -> dict[str, dict[str, float | int]]:
+def _latest_run_stats(db: Session, project_ids: list[str]) -> dict[str, dict[str, float | int | str | None]]:
     stats = {
-        project_id: {"progress_percent": 0.0, "running_agents": 0, "agent_count": 0}
+        project_id: {
+            "progress_percent": 0.0,
+            "running_agents": 0,
+            "agent_count": 0,
+            "latest_run_status": None,
+            "active_task_title": None,
+        }
         for project_id in project_ids
     }
     if not project_ids:
@@ -39,10 +45,17 @@ def _latest_run_stats(db: Session, project_ids: list[str]) -> dict[str, dict[str
             continue
         seen.add(run.project_id)
         tasks = list(run.tasks)
+        active = next((task for task in tasks if task.status == "running"), None)
+        if active is None:
+            active = next((task for task in tasks if task.status == "ready"), None)
+        if active is None:
+            active = next((task for task in tasks if task.status == "blocked"), None)
         stats[run.project_id] = {
             "progress_percent": run_progress(tasks),
             "running_agents": len({task.agent_key for task in tasks if task.status == "running"}),
             "agent_count": len({task.agent_key for task in tasks}),
+            "latest_run_status": run.status,
+            "active_task_title": active.title if active else None,
         }
     return stats
 
@@ -57,6 +70,8 @@ def _project_to_out(
     progress_percent: float = 0.0,
     running_agents: int = 0,
     agent_count: int = 0,
+    latest_run_status: str | None = None,
+    active_task_title: str | None = None,
 ) -> ProjectOut:
     return ProjectOut(
         id=project.id,
@@ -72,6 +87,8 @@ def _project_to_out(
         progress_percent=progress_percent,
         running_agents=running_agents,
         agent_count=agent_count,
+        latest_run_status=latest_run_status,
+        active_task_title=active_task_title,
         open_approvals=open_approvals,
         pending_involvement=pending_involvement,
         cost_month_eur=cost_month_eur,
@@ -125,10 +142,10 @@ def create_project(body: ProjectCreate, db: Session = Depends(get_db)) -> Projec
                     f"Profile {profile_key} is not available in this phase",
                 ),
             )
-    if "mobile-maui" in body.profiles and body.mobile_target not in ("android", "windows"):
+    if "mobile-flutter" in body.profiles and body.mobile_target not in (None, "android"):
         raise HTTPException(
             status_code=422,
-            detail=error_dict("mobile_target_required", "Choose android or windows for mobile-maui"),
+            detail=error_dict("mobile_target_required", "Choose android for mobile-flutter"),
         )
 
     project = Project(
@@ -143,7 +160,7 @@ def create_project(body: ProjectCreate, db: Session = Depends(get_db)) -> Projec
     db.flush()
 
     for profile_key in body.profiles:
-        target = body.mobile_target if profile_key == "mobile-maui" else None
+        target = (body.mobile_target or "android") if profile_key == "mobile-flutter" else None
         db.add(ProjectProfile(project_id=project.id, profile_key=profile_key, target=target))
 
     db.add(

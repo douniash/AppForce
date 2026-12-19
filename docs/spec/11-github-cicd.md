@@ -41,4 +41,4 @@ task/<id>   ένας κλάδος ανά implementation ή test task
 
 ## 11.7 Τι δεν κάνει το MVP
 
-Release tags, αυτόματο deployment σε production, διαχείριση περιβαλλόντων cloud, υπογραφή εφαρμογών mobile για κατάστημα. Το MAUI build παράγει artifact στο sandbox και το επισυνάπτει στο PR ως αρχείο build log, όχι ως δημοσιευμένη εφαρμογή.
+Release tags, αυτόματο deployment σε production, διαχείριση περιβαλλόντων cloud, υπογραφή εφαρμογών mobile για κατάστημα. Το Flutter build παράγει debug APK και build log στο sandbox και τα επισυνάπτει στο PR, όχι ως δημοσιευμένη εφαρμογή.

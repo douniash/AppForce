@@ -22,5 +22,11 @@ evals/**/bin/
 evals/**/obj/
 evals/**/*.apk
 evals/**/*.apk.idsig
+evals/**/fixture/**/build/
+evals/**/fixture/**/.dart_tool/
+evals/**/fixture/**/.idea/
+evals/**/fixture/**/.gradle/
+evals/**/fixture/**/*.iml
+evals/**/fixture/**/local.properties
 services/api/worker.log
 services/api/worker.err.log

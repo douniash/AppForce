@@ -41,9 +41,18 @@ _TASK_HINTS = {
         "Return the full file contents, not a patch."
     ),
     "mobile_impl": (
+        "Write a small Flutter Android app under apps/mobile that consumes the approved OpenAPI. "
+        "Keep pubspec.yaml, lib/main.dart, and a widget or unit test under apps/mobile/test that asserts the screen source uses /bookings. "
+        "One screen should call GET /bookings. Target Android only. "
+        "The sandbox runs flutter pub get, flutter test, and flutter build apk --debug."
+    ),
+    "mobile_impl_maui": (
         "Write a small .NET MAUI app under apps/mobile that consumes the approved OpenAPI. "
         "Include a MAUI project targeting the selected mobile framework, one screen that calls GET /bookings, "
         "and apps/mobile/MobileApp.Tests/MobileApp.Tests.csproj targeting net8.0 with a test that asserts the screen source uses /bookings. "
+        "Every test file must include using Xunit; or the test project must declare Using Include=\"Xunit\". "
+        "Remove or fix the template UnitTest1.cs so the test project compiles. "
+        "Keep Platforms/Android/AndroidManifest.xml and Resources beside the MAUI csproj. "
         "The sandbox runs dotnet restore, dotnet test, and dotnet build for the selected target."
     ),
     "web_impl": (
@@ -171,6 +180,19 @@ def _contract_paths_summary(db: Session, project_id: str) -> str:
     return text[:6000]
 
 
+def instruction_key(task: Task) -> str:
+    """Fix tasks reuse the original implementation key, including fix-api_impl-1."""
+    if task.source_key:
+        return task.source_key
+    key = task.key or ""
+    if key.startswith("fix-"):
+        rest = key[4:]
+        owner, sep, count = rest.rpartition("-")
+        if sep and count.isdigit() and owner:
+            return owner
+    return key
+
+
 def write_implementation(
     db: Session,
     *,
@@ -179,7 +201,11 @@ def write_implementation(
     feedback: str | None = None,
     root: Path | None = None,
 ) -> str:
-    hint_key = task.source_key or task.key
+    hint_key = instruction_key(task)
+    if hint_key == "mobile_impl":
+        keys = {item.profile_key for item in project.profiles}
+        if "mobile-maui" in keys and "mobile-flutter" not in keys:
+            hint_key = "mobile_impl_maui"
     hint = _TASK_HINTS.get(hint_key)
     if not hint:
         raise ValueError(f"No developer instructions for task {task.key}")

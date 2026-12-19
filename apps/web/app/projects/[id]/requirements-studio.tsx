@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { apiGet, apiPost } from "@/lib/api";
 import { apiPostAnalystStream, livePreviewFromStream } from "@/lib/stream";
 import { InvolvementForm, type Interaction } from "./involvement-form";
+import { ProjectActivity } from "./project-activity";
 import { StudioProgress, type InvolvementProgress } from "./studio-progress";
 
 type Message = { id: string; role: string; content: string; created_at: string };
@@ -277,6 +278,7 @@ export function RequirementsStudio({
               )}
             </div>
           </div>
+          <ProjectActivity projectId={projectId} />
         </div>
       </header>
 

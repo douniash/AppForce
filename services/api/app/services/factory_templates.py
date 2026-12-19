@@ -106,7 +106,7 @@ NEW_MOBILE_FACTORY_NODES: list[dict] = [
 NEW_MOBILE_TEMPLATE = {
     "key": "new_mobile",
     "name": "New mobile application",
-    "profile_keys": ["mobile-maui"],
+    "profile_keys": ["mobile-flutter"],
     "definition": {
         "nodes": NEW_MOBILE_FACTORY_NODES,
         "gates": [

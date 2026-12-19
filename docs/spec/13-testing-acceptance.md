@@ -52,7 +52,7 @@
 |---|---|
 | `web-next` | `npm test` και `npm run build` με exit code 0 |
 | `rest-fastapi` | `pytest` με exit code 0 |
-| `mobile-maui` | `dotnet build` για το δηλωμένο target με exit code 0 |
+| `mobile-flutter` | `flutter test` και `flutter build apk --debug` με exit code 0 |
 
 Ο Reviewer μπορεί να ζητήσει αλλαγές ακόμη κι αν τα tests πέρασαν. Το PR δεν ανοίγει σε αυτή την περίπτωση μέχρι οι νέες αλλαγές να ξαναπεράσουν τα tests.
 
@@ -64,7 +64,7 @@
 |---|---|---|---|
 | `EV-WEB-01` | web + api | Μικρή εφαρμογή κρατήσεων με έναν ρόλο, μία οντότητα, ένα acceptance test | AC-05 και AC-08 για αυτό το fixture |
 | `EV-API-01` | api | Το API του ίδιου σεναρίου μόνο του | `pytest` πράσινο και OpenAPI artifact |
-| `EV-MOBILE-01` | mobile | Οθόνη που καταναλώνει το OpenAPI του EV-API-01, target Android ή Windows | build του target πράσινο |
+| `EV-MOBILE-01` | mobile | Οθόνη Flutter που καταναλώνει το OpenAPI του EV-API-01, target Android | `flutter test` και `flutter build apk --debug` πράσινα |
 | `EV-FABRIC-01` | fabric | Δεν εκτελείται | Το case υπάρχει ως `deferred` και το harness το προσπερνά |
 
 Το πρώτο ορόσημο προϊόντος είναι το `EV-WEB-01`. Το mobile ορόσημο είναι το `EV-MOBILE-01` και δεν καθυστερεί την αναφορά του web.

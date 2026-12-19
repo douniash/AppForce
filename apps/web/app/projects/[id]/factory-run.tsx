@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/api";
 import { formatCostDual } from "@/lib/format-cost";
+import { projectActivity } from "@/lib/project-activity.mjs";
 
 type Task = {
   id: string;
@@ -83,6 +84,7 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
     setRuns(runRows);
     setDockerMessage(docker.message);
     setDockerOk(docker.available);
+    window.dispatchEvent(new CustomEvent("inbox-changed"));
   }, [projectId]);
 
   useEffect(() => {
@@ -95,6 +97,7 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
 
   const active =
     runs.find((r) => ["pending", "running", "blocked", "paused"].includes(r.status)) ?? runs[0];
+  const activity = projectActivity(active ?? null);
 
   const limitLabel =
     active?.limit_state === "exceeded"
@@ -238,7 +241,7 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
           <p className="studio-eyebrow">P3 Factory</p>
           <h2 className="section-title">Build run</h2>
           <p className="muted factory-sub">
-            Developer and QA tasks run allowlisted commands in Docker (Node 22 and Python 3.12).
+            Developer and QA tasks run allowlisted commands in Docker (Node 22, Python 3.12, and Flutter Android).
           </p>
         </div>
         {!active && (
@@ -299,6 +302,13 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
 
       {active ? (
         <>
+          <div className={`project-activity activity-${activity.state}`}>
+            <span className={`activity-dot ${activity.animate ? "is-live" : ""}`} aria-hidden />
+            <div>
+              <strong>{activity.label}</strong>
+              <p>{activity.detail}</p>
+            </div>
+          </div>
           <div className="factory-run-meta">
             <span className="chip">{active.status}</span>
             <span className="chip chip-soft">{active.template_key}</span>
@@ -318,7 +328,10 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
           )}
           <ol className="factory-timeline">
             {active.tasks.map((task) => (
-              <li key={task.id} className={`factory-task status-${task.status}`}>
+              <li
+                key={task.id}
+                className={`factory-task status-${task.status}${task.status === "running" ? " is-live" : ""}`}
+              >
                 <button
                   type="button"
                   className="factory-task-row task-open"

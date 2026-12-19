@@ -17,15 +17,23 @@ def _signature(command: str, detail: str, exit_code: int | None) -> str:
     return f"{command}|{exit_code}|{first}"[:500]
 
 
-def _mobile_target(db: Session, project_id: str) -> str | None:
+def _mobile_profile_row(db: Session, project_id: str):
     from app.models.tables import ProjectProfile
 
-    row = db.scalar(
-        select(ProjectProfile).where(
-            ProjectProfile.project_id == project_id,
-            ProjectProfile.profile_key == "mobile-maui",
-        )
-    )
+    rows = db.scalars(
+        select(ProjectProfile).where(ProjectProfile.project_id == project_id)
+    ).all()
+    by_key = {row.profile_key: row for row in rows}
+    return by_key.get("mobile-flutter") or by_key.get("mobile-maui")
+
+
+def _mobile_profile_key(db: Session, project_id: str) -> str | None:
+    row = _mobile_profile_row(db, project_id)
+    return row.profile_key if row else None
+
+
+def _mobile_target(db: Session, project_id: str) -> str | None:
+    row = _mobile_profile_row(db, project_id)
     return row.target if row else None
 
 

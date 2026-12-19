@@ -1,0 +1,16 @@
+{
+  "key": "mobile-flutter",
+  "task_keys": ["mobile_impl", "qa_mobile"],
+  "image": "appforge-mobile-flutter:3.50.3",
+  "dockerfile": "sandboxes/mobile-flutter/Dockerfile",
+  "workdir": "/workspace/apps/mobile",
+  "targets": {
+    "android": "apk"
+  },
+  "scaffold_command": "flutter create --platforms=android --project-name mobile_app --overwrite .",
+  "commands": {
+    "deps": ["flutter", "pub", "get"],
+    "test": ["flutter", "test"],
+    "build": ["flutter", "build", "apk", "--debug"]
+  }
+}

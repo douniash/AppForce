@@ -49,9 +49,9 @@ flowchart TD
 
 Φάση P4. Εξάρτηση: υπάρχει `passed` API contract στο ίδιο project, ή το project δηλώνει εξωτερικό OpenAPI artifact.
 
-Στάδια: screen contract → έγκριση → `mobile_developer` σε `apps/mobile/**` → MAUI build για το επιλεγμένο target (`android` ή `windows`) → review → PR.
+Στάδια: screen contract → έγκριση → `mobile_developer` σε `apps/mobile/**` → `flutter test` και `flutter build apk --debug` → review → PR.
 
-Δεύτερο target δεν τρέχει παράλληλα στο ίδιο worktree.
+Το template έχει ένα target, Android. Δεν υπάρχει παράλληλο Windows target.
 
 ## 5.5 File ownership και integrator
 
