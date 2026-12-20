@@ -15,6 +15,7 @@ from app.models.tables import Artifact, Project, Task
 from app.services import gateway
 from app.services.analyst import _extract_json_object
 from app.services.cost import record_usage
+from app.services.memory import context_block
 from app.services.sandbox import workspace_dir
 
 DEVELOPER_MAX_TOKENS = 12000
@@ -43,6 +44,8 @@ _TASK_HINTS = {
     "mobile_impl": (
         "Write a small Flutter Android app under apps/mobile that consumes the approved OpenAPI. "
         "Keep pubspec.yaml, lib/main.dart, and a widget or unit test under apps/mobile/test that asserts the screen source uses /bookings. "
+        "Keep the http dependency in pubspec.yaml. The app calls the approved API over HTTP. "
+        "If you rename the Flutter package in pubspec.yaml, update every test import of package:<name>/main.dart. "
         "One screen should call GET /bookings. Target Android only. "
         "The sandbox runs flutter pub get, flutter test, and flutter build apk --debug."
     ),
@@ -237,6 +240,15 @@ def write_implementation(
     )
     if feedback and feedback.strip():
         user += "\n\nThe previous attempt failed. Fix it.\n" + feedback.strip()[:4000]
+    memory = context_block(
+        db,
+        project_id=project.id,
+        agent_key="developer",
+        task_id=task.id,
+        query=f"{task.key} {task.title} {feedback or ''}",
+    )
+    if memory:
+        user += "\n\n" + memory
 
     def _invoke() -> str:
         usage: dict = {}

@@ -36,6 +36,11 @@
 - Προτεραιότητα: Should. Φάση: P1.
 - Το αρχειοθετημένο project δεν δέχεται νέα runs. Το ιστορικό μένει αναγνώσιμο.
 
+### FR-PRJ-06 — Διαγραφή
+- Προτεραιότητα: Should. Φάση: P1.
+- Ο χρήστης διαγράφει project μαζί με τις γραμμές της βάσης, το τοπικό repo, τα worktrees, το workspace και τα Docker containers του project.
+- Τα κοινά sandbox images μένουν. Αν το GitHub repo δεν σβηστεί, η τοπική διαγραφή ολοκληρώνεται και το UI λέει ότι το remote έμεινε.
+
 ## 2.2 Requirements Studio
 
 ### FR-REQ-01 — Δομημένη συνέντευξη

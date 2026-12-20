@@ -455,6 +455,9 @@ def _run_reviewer_task(db: Session, run: WorkflowRun, task: Task, *, feedback: s
     try:
         integrated = integrate_run(db, project, run)
         _run_profile_tests(db, run, task, integrated)
+        from app.services.security_scan import run_dependency_scan, store_scan
+
+        store_scan(db, run.project_id, run_dependency_scan(run.project_id, integrated))
         review = write_review(
             db, project=project, run=run, task=task, feedback=feedback, root=integrated
         )

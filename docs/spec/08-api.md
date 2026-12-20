@@ -12,6 +12,7 @@
 | `POST /projects` | Δημιουργία. Απορρίπτει deferred προφίλ με 422 |
 | `GET /projects/{id}` | Λεπτομέρεια |
 | `POST /projects/{id}/archive` | Αρχειοθέτηση |
+| `DELETE /projects/{id}` | Διαγραφή project μαζί με βάση, τοπικό repo, worktrees, workspace και Docker leftovers |
 | `PATCH /projects/{id}/budget` | Νέο budget, μόνο αύξηση ή μείωση αν το υπόλοιπο το επιτρέπει |
 
 ## 8.2 Requirements
@@ -46,8 +47,18 @@
 | `GET /models` | Classes, ids, αν υπάρχει κλειδί |
 | `POST /models/ping` | Δοκιμή cheap μοντέλου |
 | `PUT /secrets/{name}` | Αποθήκευση κλειδιού. Το GET δεν επιστρέφει την τιμή |
-| `GET /projects/{id}/cost` | Budget, reserved, actual, ανάλυση ανά agent και model |
+| `GET /projects/{id}/cost` | Budget, reserved, actual, είδη κόστους, ανάλυση ανά agent και model |
+| `GET /memory` | Εγγραφές μνήμης. Προαιρετικό `project_id` |
+| `POST /memory` | Νέα εγγραφή global, project, agent ή task |
+| `GET /projects/{id}/preview` | Κατάσταση preview στο `127.0.0.1` |
+| `POST /projects/{id}/preview` | Σηκώνει web preview μόνο στο localhost |
+| `DELETE /projects/{id}/preview` | Σταματά το preview |
+| `GET /projects/{id}/ci` | Τελευταίο αποτέλεσμα CI |
+| `POST /projects/{id}/ci` | Καταγράφει αποτέλεσμα CI. Αποτυχία ανοίγει defect |
+| `GET /projects/{id}/security-scan` | Τελευταίο scan εξαρτήσεων |
+| `POST /projects/{id}/security-scan` | Τρέχει scan. Κρίσιμο εύρημα μπλοκάρει merge |
 | `GET /notifications` | In-app |
+| `GET /notifications/summary` | Ημερήσια σύνοψη |
 | `POST /notifications/{id}/read` | Σήμανση |
 
 ## 8.5 Ροή γεγονότων

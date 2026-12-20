@@ -4,6 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/api";
 
+type Summary = {
+  date: string;
+  count: number;
+  unread: number;
+  by_type: Record<string, number>;
+};
+
 type Notification = {
   id: string;
   project_id: string | null;
@@ -16,10 +23,16 @@ type Notification = {
 
 export default function NotificationsPage() {
   const [rows, setRows] = useState<Notification[]>([]);
+  const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    setRows(await apiGet<Notification[]>("/notifications"));
+    const [items, daily] = await Promise.all([
+      apiGet<Notification[]>("/notifications"),
+      apiGet<Summary>("/notifications/summary"),
+    ]);
+    setRows(items);
+    setSummary(daily);
   }, []);
 
   useEffect(() => {
@@ -35,6 +48,11 @@ export default function NotificationsPage() {
     <>
       <h2>Notifications</h2>
       <p className="muted">In-app notices for approvals, failed tasks, and budget limits.</p>
+      {summary && (
+        <p className="muted">
+          Today ({summary.date}): {summary.count} notices, {summary.unread} unread.
+        </p>
+      )}
       {error && <p className="error">{error}</p>}
       {rows.length === 0 && !error && <p className="muted">No notifications yet.</p>}
       <ul className="notification-list">

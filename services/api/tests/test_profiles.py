@@ -5,6 +5,7 @@ from app.services.sandbox import (
     detect_mobile_profile,
     mobile_tfm,
     prepare_workspace,
+    repair_flutter_tests,
     repair_mobile_app,
     repair_mobile_tests,
 )
@@ -61,6 +62,39 @@ def test_web_workspace_installs_when_dependencies_exist(tmp_path: Path):
     _image, _workdir, commands = prepare_workspace("profile-web-deps", "qa_web", tmp_path)
     assert commands[0] == ["npm", "install"]
     assert ["npm", "test"] in commands
+
+
+def test_repair_flutter_tests_follows_renamed_package(tmp_path: Path):
+    mobile = tmp_path / "apps" / "mobile"
+    test = mobile / "test" / "booking_screen_test.dart"
+    test.parent.mkdir(parents=True)
+    (mobile / "pubspec.yaml").write_text(
+        "name: gym_mobile\ndependencies:\n  flutter:\n    sdk: flutter\n",
+        encoding="utf-8",
+    )
+    test.write_text(
+        "import 'package:mobile_app/main.dart';\n"
+        "void main() { expect(bookingsPath, '/bookings'); }\n",
+        encoding="utf-8",
+    )
+    repair_flutter_tests(tmp_path)
+    repaired = test.read_text(encoding="utf-8")
+    assert "package:gym_mobile/main.dart" in repaired
+    assert "package:mobile_app/main.dart" not in repaired
+    assert "http: ^1.2.2" in (mobile / "pubspec.yaml").read_text(encoding="utf-8")
+
+
+def test_repair_flutter_keeps_existing_http_dependency(tmp_path: Path):
+    mobile = tmp_path / "apps" / "mobile"
+    mobile.mkdir(parents=True)
+    (mobile / "pubspec.yaml").write_text(
+        "name: gym_mobile\ndependencies:\n  flutter:\n    sdk: flutter\n  http: ^1.2.0\n",
+        encoding="utf-8",
+    )
+    repair_flutter_tests(tmp_path)
+    text = (mobile / "pubspec.yaml").read_text(encoding="utf-8")
+    assert text.count("http:") == 1
+    assert "http: ^1.2.0" in text
 
 
 def test_flutter_commands_use_the_android_profile(tmp_path: Path, monkeypatch):

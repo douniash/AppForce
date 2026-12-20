@@ -294,6 +294,35 @@ def publish_run_pull_request(db: Session, run: WorkflowRun) -> RepositoryBinding
         _assert_not_protected(branch)
         _git(local, ["checkout", "-B", branch, "develop"])
         _copy_workspace(project.id, local)
+    else:
+        _git(local, ["checkout", branch])
+    from app.services.ci import record_ci_status, workflow_for_project
+
+    workflow = local / ".github" / "workflows" / "appforge.yml"
+    workflow.parent.mkdir(parents=True, exist_ok=True)
+    workflow.write_text(workflow_for_project(db, project), encoding="utf-8")
+    _git(local, ["add", "-A"])
+    if _git(local, ["status", "--porcelain"]):
+        _git(
+            local,
+            [
+                "-c",
+                "user.name=AppForge factory",
+                "-c",
+                "user.email=noreply@users.noreply.github.com",
+                "commit",
+                "-m",
+                f"Add factory implementation\n\nRun: {run.id}",
+            ],
+        )
+    _assert_not_protected(branch)
+    try:
+        _git(local, ["push", "-u", "origin", branch])
+    except PublishError as exc:
+        detail = str(exc)
+        if "workflow" not in detail.lower():
+            raise
+        workflow.unlink(missing_ok=True)
         _git(local, ["add", "-A"])
         if _git(local, ["status", "--porcelain"]):
             _git(
@@ -305,11 +334,17 @@ def publish_run_pull_request(db: Session, run: WorkflowRun) -> RepositoryBinding
                     "user.email=noreply@users.noreply.github.com",
                     "commit",
                     "-m",
-                    f"Add factory implementation\n\nRun: {run.id}",
+                    f"Remove CI workflow the token cannot push\n\nRun: {run.id}",
                 ],
             )
-    _assert_not_protected(branch)
-    _git(local, ["push", "-u", "origin", branch])
+        _git(local, ["push", "-u", "origin", branch])
+        record_ci_status(
+            db,
+            project.id,
+            status="unavailable",
+            detail="GitHub token cannot push workflow files. The pull request was opened without CI.",
+            run=run,
+        )
 
     existing = _gh(
         [

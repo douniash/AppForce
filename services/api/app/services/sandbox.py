@@ -126,6 +126,49 @@ def _write_flutter_scaffold_files(mobile_root: Path, *, overwrite: bool) -> None
     widget_test = mobile_root / "test" / "widget_test.dart"
     if widget_test.exists():
         widget_test.unlink()
+    repair_flutter_tests(mobile_root.parent.parent)
+
+
+_PUBSPEC_NAME = re.compile(r"^name:\s*([A-Za-z_][A-Za-z0-9_]*)\s*$", re.MULTILINE)
+_MAIN_PACKAGE_IMPORT = re.compile(r"package:([A-Za-z_][A-Za-z0-9_]*)/main\.dart")
+
+
+def flutter_package_name(mobile_root: Path) -> str | None:
+    pubspec = mobile_root / "pubspec.yaml"
+    if not pubspec.is_file():
+        return None
+    match = _PUBSPEC_NAME.search(pubspec.read_text(encoding="utf-8"))
+    return match.group(1) if match else None
+
+
+def repair_flutter_tests(root: Path) -> None:
+    """Point leftover package: imports at the current pubspec name after a rename."""
+    mobile_root = root / "apps" / "mobile"
+    ensure_flutter_http_dependency(mobile_root)
+    name = flutter_package_name(mobile_root)
+    test_dir = mobile_root / "test"
+    if not name or not test_dir.is_dir():
+        return
+    for path in test_dir.glob("*.dart"):
+        text = path.read_text(encoding="utf-8")
+        updated = _MAIN_PACKAGE_IMPORT.sub(f"package:{name}/main.dart", text)
+        if updated != text:
+            path.write_text(updated, encoding="utf-8")
+
+
+def ensure_flutter_http_dependency(mobile_root: Path) -> None:
+    """Keep the http package in pubspec.yaml so Flutter API calls can compile."""
+    pubspec = mobile_root / "pubspec.yaml"
+    if not pubspec.is_file():
+        return
+    text = pubspec.read_text(encoding="utf-8")
+    if re.search(r"(?m)^\s+http\s*:", text):
+        return
+    if "dependencies:" not in text:
+        return
+    updated = text.replace("dependencies:\n", "dependencies:\n  http: ^1.2.2\n", 1)
+    if updated != text:
+        pubspec.write_text(updated, encoding="utf-8")
 
 
 def scaffold_mobile_project(root: Path, target: str | None, profile_key: str | None = None) -> None:
@@ -297,6 +340,7 @@ def prepare_workspace(
         mobile_root = root / "apps" / "mobile"
         if not (mobile_root / "pubspec.yaml").is_file():
             raise RuntimeError("apps/mobile has no Flutter project")
+        repair_flutter_tests(root)
         commands = [list(command) for command in profile["commands"].values()]
         return ensure_mobile_image("mobile-flutter"), profile["workdir"], commands
 
@@ -375,6 +419,8 @@ def run_command(
         exe,
         "run",
         "--rm",
+        "--label",
+        f"appforge.project_id={project_id}",
         f"--cpus={_CPUS}",
         f"--memory={_MEMORY}",
         f"--pids-limit={_PIDS}",

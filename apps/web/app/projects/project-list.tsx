@@ -5,6 +5,7 @@ import { formatCostDual } from "@/lib/format-cost";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/api";
+import { confirmDeleteProject, deleteProjectById } from "./delete-project";
 import { filterProjects } from "@/lib/filter-projects.mjs";
 import {
   formatProjectDate,
@@ -46,6 +47,7 @@ export function ProjectList() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
@@ -85,6 +87,21 @@ export function ProjectList() {
         matchesProjectType(project.profiles, typeFilter),
     );
   }, [projects, query, tab, statusFilter, typeFilter]);
+
+  async function deleteProject(project: Project) {
+    if (!confirmDeleteProject(project.name)) return;
+    setDeletingId(project.id);
+    setError(null);
+    try {
+      const result = await deleteProjectById(project.id);
+      await load();
+      if (result.detail) setError(result.detail);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Delete failed");
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   async function createProject(e: FormEvent) {
     e.preventDefault();
@@ -251,48 +268,58 @@ export function ProjectList() {
           {visibleProjects.map((project) => {
             const activity = cardActivity(project);
             return (
-            <Link key={project.id} href={`/projects/${project.id}`} className="project-card">
-              <div className="project-card-top">
-                <span className="project-card-icon" aria-hidden>
-                  {projectType(project.profiles) === "Mobile app" ? "▣" : "▢"}
-                </span>
-                <div>
-                  <strong>{project.name}</strong>
-                  <p className="muted">{projectType(project.profiles)}</p>
+            <article key={project.id} className="project-card">
+              <Link href={`/projects/${project.id}`} className="project-card-link">
+                <div className="project-card-top">
+                  <span className="project-card-icon" aria-hidden>
+                    {projectType(project.profiles) === "Mobile app" ? "▣" : "▢"}
+                  </span>
+                  <div>
+                    <strong>{project.name}</strong>
+                    <p className="muted">{projectType(project.profiles)}</p>
+                  </div>
+                  <span className={`project-status status-${project.status}`}>{project.status}</span>
                 </div>
-                <span className={`project-status status-${project.status}`}>{project.status}</span>
-              </div>
-              <p className={`project-card-activity activity-${activity.state}`}>
-                <span className={`activity-dot ${activity.animate ? "is-live" : ""}`} aria-hidden />
-                <span>
-                  {activity.label}
-                  {activity.state !== "idle" ? ` · ${activity.detail}` : ""}
-                </span>
-              </p>
-              <p className="project-card-copy muted">
-                {project.profiles
-                  .map((profile) =>
-                    profile.target ? `${profile.profile_key}:${profile.target}` : profile.profile_key,
-                  )
-                  .join(", ")}
-                {" · "}
-                Budget €{project.budget_eur.toFixed(2)}
-                {" · "}
-                AI cost {formatCostDual(project.cost_month_eur ?? 0)}
-              </p>
-              <div className="project-card-progress">
-                <div className="project-progress-track">
-                  <span style={{ width: `${Math.max(0, Math.min(100, project.progress_percent ?? 0))}%` }} />
+                <p className={`project-card-activity activity-${activity.state}`}>
+                  <span className={`activity-dot ${activity.animate ? "is-live" : ""}`} aria-hidden />
+                  <span>
+                    {activity.label}
+                    {activity.state !== "idle" ? ` · ${activity.detail}` : ""}
+                  </span>
+                </p>
+                <p className="project-card-copy muted">
+                  {project.profiles
+                    .map((profile) =>
+                      profile.target ? `${profile.profile_key}:${profile.target}` : profile.profile_key,
+                    )
+                    .join(", ")}
+                  {" · "}
+                  Budget €{project.budget_eur.toFixed(2)}
+                  {" · "}
+                  AI cost {formatCostDual(project.cost_month_eur ?? 0)}
+                </p>
+                <div className="project-card-progress">
+                  <div className="project-progress-track">
+                    <span style={{ width: `${Math.max(0, Math.min(100, project.progress_percent ?? 0))}%` }} />
+                  </div>
+                  <span>{Math.round(project.progress_percent ?? 0)}%</span>
                 </div>
-                <span>{Math.round(project.progress_percent ?? 0)}%</span>
-              </div>
-              <div className="project-card-meta muted">
-                <span>Last updated: {formatProjectDate(project.updated_at)}</span>
-                <span>
-                  {project.agent_count ?? 0} agent{(project.agent_count ?? 0) === 1 ? "" : "s"}
-                </span>
-              </div>
-            </Link>
+                <div className="project-card-meta muted">
+                  <span>Last updated: {formatProjectDate(project.updated_at)}</span>
+                  <span>
+                    {project.agent_count ?? 0} agent{(project.agent_count ?? 0) === 1 ? "" : "s"}
+                  </span>
+                </div>
+              </Link>
+              <button
+                type="button"
+                className="project-delete"
+                disabled={deletingId === project.id}
+                onClick={() => void deleteProject(project)}
+              >
+                {deletingId === project.id ? "Deleting…" : "Delete"}
+              </button>
+            </article>
             );
           })}
         </div>
@@ -307,6 +334,7 @@ export function ProjectList() {
                 <th>Budget</th>
                 <th>AI cost (month)</th>
                 <th>Profiles</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -327,6 +355,16 @@ export function ProjectList() {
                         profile.target ? `${profile.profile_key}:${profile.target}` : profile.profile_key,
                       )
                       .join(", ")}
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="project-delete"
+                      disabled={deletingId === project.id}
+                      onClick={() => void deleteProject(project)}
+                    >
+                      {deletingId === project.id ? "Deleting…" : "Delete"}
+                    </button>
                   </td>
                 </tr>
               ))}

@@ -30,6 +30,22 @@ def list_notifications(db: Session = Depends(get_db)) -> list[NotificationOut]:
     return [NotificationOut.model_validate(row) for row in rows]
 
 
+@router.get("/notifications/summary")
+def notification_summary(db: Session = Depends(get_db)) -> dict:
+    today = datetime.now(timezone.utc).date()
+    rows = db.scalars(select(Notification).order_by(Notification.created_at.desc()).limit(200)).all()
+    todays = [row for row in rows if row.created_at.astimezone(timezone.utc).date() == today]
+    by_type: dict[str, int] = {}
+    for row in todays:
+        by_type[row.type] = by_type.get(row.type, 0) + 1
+    return {
+        "date": today.isoformat(),
+        "count": len(todays),
+        "unread": sum(1 for row in todays if row.read_at is None),
+        "by_type": by_type,
+    }
+
+
 @router.post("/notifications/{notification_id}/read", response_model=NotificationOut)
 def mark_notification_read(notification_id: str, db: Session = Depends(get_db)) -> NotificationOut:
     row = db.get(Notification, notification_id)

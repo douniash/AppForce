@@ -87,13 +87,31 @@ def _apply_approval_hold(db: Session, run: WorkflowRun) -> None:
         run.status = "blocked"
 
 
+def _edges_for_run(run: WorkflowRun, template_edges: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Use the dependencies stored on this run, ignoring template tasks that were skipped."""
+    keys = {task.key for task in run.tasks}
+    id_to_key = {task.id: task.key for task in run.tasks}
+    edges: dict[str, list[str]] = {}
+    for task in run.tasks:
+        stored = [
+            id_to_key[dep.depends_on_task_id]
+            for dep in (task.depends_on or [])
+            if dep.depends_on_task_id in id_to_key
+        ]
+        if stored:
+            edges[task.key] = stored
+        else:
+            edges[task.key] = [dep for dep in template_edges.get(task.key, []) if dep in keys]
+    return edges
+
+
 def promote_ready_tasks(db: Session, run_id: str) -> int:
     run = _load_run(db, run_id)
     if not run or run.status in ("paused", "cancelled", "failed", "succeeded"):
         return 0
     template = db.get(WorkflowTemplate, run.template_key)
     nodes = (template.definition or {}).get("nodes") if template else []
-    edges = _dependency_edges(nodes if isinstance(nodes, list) else [])
+    edges = _edges_for_run(run, _dependency_edges(nodes if isinstance(nodes, list) else []))
     held = _gated_task_keys(db, run)
     tasks_by_key = _task_map(run.tasks)
     promoted = 0

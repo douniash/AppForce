@@ -8,7 +8,8 @@ from app.models.tables import AuditEvent, Project, ProjectProfile, StackProfile,
 from app.orchestration.common import run_progress
 from app.schemas.common import error_dict
 from app.schemas.cost import ProjectCostOut, UsageRecordOut
-from app.schemas.projects import BudgetPatch, ProjectCreate, ProjectOut, ProjectProfileOut
+from app.schemas.memory import CiReport, PreviewOut, ScanOut
+from app.schemas.projects import BudgetPatch, ProjectCreate, ProjectDeleteOut, ProjectOut, ProjectProfileOut
 from app.services.cost import (
     cost_breakdown,
     project_budget_snapshot,
@@ -16,6 +17,12 @@ from app.services.cost import (
     resume_budget_paused_tasks,
 )
 from app.services.inbox import involvement_counts_for_projects, open_approval_counts
+from app.services.delete_project import DeleteProjectError, delete_project
+from app.services.ci import latest_ci, record_ci_status
+from app.services.migrate_mobile import MigrateMobileError, migrate_maui_to_flutter
+from app.services.preview import preview_status, start_web_preview, stop_preview
+from app.services.sandbox import workspace_dir
+from app.services.security_scan import latest_scan, run_dependency_scan, store_scan
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -233,10 +240,103 @@ def get_project_cost(project_id: str, db: Session = Depends(get_db)) -> ProjectC
         percent_of_budget=float(snap["percent_of_budget"]),
         limit_state=str(snap["limit_state"]),
         estimated_usd_month=round(actual_month / settings.usd_to_eur, 4),
+        estimate_ai_eur=float(snap["reserved_eur"]),
+        actual_ai_eur=float(snap["actual_eur"]),
+        infrastructure_eur=0.0,
+        storage_eur=0.0,
+        external_api_eur=0.0,
         by_agent=breakdown["by_agent"],
         by_model=breakdown["by_model"],
         recent=[UsageRecordOut.model_validate(r) for r in recent_rows],
     )
+
+
+def _require_project(db: Session, project_id: str) -> Project:
+    project = db.get(Project, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail=error_dict("not_found", "Project not found"))
+    return project
+
+
+@router.get("/{project_id}/preview", response_model=PreviewOut)
+def get_preview(project_id: str, db: Session = Depends(get_db)) -> PreviewOut:
+    _require_project(db, project_id)
+    return PreviewOut(**preview_status(project_id))
+
+
+@router.post("/{project_id}/preview", response_model=PreviewOut)
+def start_preview(project_id: str, db: Session = Depends(get_db)) -> PreviewOut:
+    project = _require_project(db, project_id)
+    keys = {row.profile_key for row in project.profiles}
+    if "web-next" not in keys:
+        raise HTTPException(
+            status_code=422,
+            detail=error_dict("preview_unavailable", "Preview is available for the web profile"),
+        )
+    try:
+        return PreviewOut(**start_web_preview(project_id, workspace_dir(project_id)))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=error_dict("preview_failed", str(exc))) from exc
+
+
+@router.delete("/{project_id}/preview", response_model=PreviewOut)
+def stop_project_preview(project_id: str, db: Session = Depends(get_db)) -> PreviewOut:
+    _require_project(db, project_id)
+    stop_preview(project_id)
+    return PreviewOut(**preview_status(project_id))
+
+
+@router.get("/{project_id}/ci")
+def get_ci(project_id: str, db: Session = Depends(get_db)) -> dict:
+    _require_project(db, project_id)
+    return latest_ci(db, project_id) or {"status": "pending", "detail": "No CI result stored yet."}
+
+
+@router.post("/{project_id}/ci")
+def report_ci(project_id: str, body: CiReport, db: Session = Depends(get_db)) -> dict:
+    _require_project(db, project_id)
+    run = db.scalar(
+        select(WorkflowRun)
+        .where(WorkflowRun.project_id == project_id)
+        .order_by(WorkflowRun.created_at.desc())
+    )
+    if run:
+        run = db.scalar(
+            select(WorkflowRun).options(selectinload(WorkflowRun.tasks)).where(WorkflowRun.id == run.id)
+        )
+    record_ci_status(db, project_id, status=body.status, detail=body.detail, run=run)
+    db.commit()
+    return latest_ci(db, project_id) or {"status": body.status, "detail": body.detail}
+
+
+@router.get("/{project_id}/security-scan")
+def get_scan(project_id: str, db: Session = Depends(get_db)) -> dict:
+    _require_project(db, project_id)
+    return latest_scan(db, project_id) or {"critical": 0, "findings": [], "status": "pending"}
+
+
+@router.post("/{project_id}/security-scan", response_model=ScanOut)
+def run_scan(project_id: str, db: Session = Depends(get_db)) -> ScanOut:
+    _require_project(db, project_id)
+    result = run_dependency_scan(project_id, workspace_dir(project_id))
+    store_scan(db, project_id, result)
+    db.commit()
+    return ScanOut(
+        critical=int(result.get("critical") or 0),
+        findings=list(result.get("findings") or []),
+        status=str(result.get("status") or "completed"),
+        notes=list(result.get("notes") or []),
+        detail=result.get("detail"),
+    )
+
+
+@router.delete("/{project_id}", response_model=ProjectDeleteOut)
+def remove_project(project_id: str, db: Session = Depends(get_db)) -> ProjectDeleteOut:
+    try:
+        result = delete_project(db, project_id)
+    except DeleteProjectError as exc:
+        raise HTTPException(status_code=404, detail=error_dict(exc.code, str(exc))) from exc
+    return ProjectDeleteOut(**result)
 
 
 @router.post("/{project_id}/archive", response_model=ProjectOut)
@@ -249,6 +349,24 @@ def archive_project(project_id: str, db: Session = Depends(get_db)) -> ProjectOu
     project.status = "archived"
     db.commit()
     db.refresh(project)
+    costs = project_cost_totals(db, project.id)
+    return _project_to_out(
+        project,
+        open_approvals=open_approval_counts(db).get(project.id, 0),
+        pending_involvement=involvement_counts_for_projects(db, [project.id]).get(project.id, 0),
+        cost_month_eur=costs["cost_month_eur"],
+        cost_actual_eur=costs["cost_actual_eur"],
+        **_latest_run_stats(db, [project.id]).get(project.id, {}),
+    )
+
+
+@router.post("/{project_id}/migrate-mobile", response_model=ProjectOut)
+def migrate_mobile(project_id: str, db: Session = Depends(get_db)) -> ProjectOut:
+    try:
+        project = migrate_maui_to_flutter(db, project_id)
+    except MigrateMobileError as exc:
+        status = 404 if exc.code == "not_found" else 409 if exc.code == "run_already_active" else 422
+        raise HTTPException(status_code=status, detail=error_dict(exc.code, str(exc))) from exc
     costs = project_cost_totals(db, project.id)
     return _project_to_out(
         project,

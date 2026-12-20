@@ -55,3 +55,11 @@ class ProjectOut(BaseModel):
 
 class BudgetPatch(BaseModel):
     budget_eur: float = Field(gt=0, le=10000)
+
+
+class ProjectDeleteOut(BaseModel):
+    id: str
+    deleted: bool
+    github_repo_deleted: bool
+    containers_stopped: int = 0
+    detail: str | None = None

@@ -157,6 +157,11 @@ def prepare_analyst_request(db: Session, version: RequirementVersion) -> tuple[s
         + _project_context(project)
         + ANALYST_JSON_INSTRUCTION
     )
+    from app.services.memory import context_block
+
+    memory = context_block(db, project_id=project.id, agent_key="analyst", query=project.name)
+    if memory:
+        system += "\n\n" + memory
 
     history_rows = db.scalars(
         select(RequirementMessage)

@@ -13,6 +13,7 @@ from app.routers import (
     approvals,
     events,
     inbox,
+    memory,
     models_router,
     notifications,
     projects,
@@ -58,6 +59,7 @@ app.add_middleware(
 )
 
 app.include_router(projects.router)
+app.include_router(memory.router)
 app.include_router(agents.router)
 app.include_router(models_router.router)
 app.include_router(requirements.router)

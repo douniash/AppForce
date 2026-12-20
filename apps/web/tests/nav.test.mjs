@@ -25,6 +25,7 @@ test("existing routes stay reachable from the shell", () => {
     "/events",
     "/notifications",
     "/settings",
+    "/knowledge",
   ]) {
     assert.ok(hrefs.includes(href), href);
   }
@@ -32,7 +33,7 @@ test("existing routes stay reachable from the shell", () => {
 
 test("screens that are not built yet stay disabled with a reason", () => {
   const disabled = allItems().filter((item) => !item.href);
-  assert.ok(disabled.length >= 6);
+  assert.ok(disabled.length >= 5);
   for (const item of disabled) {
     assert.equal(typeof item.reason, "string");
     assert.ok(item.reason.length > 8, item.label);

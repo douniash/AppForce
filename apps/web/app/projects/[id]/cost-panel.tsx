@@ -11,6 +11,11 @@ type Cost = {
   remaining_eur: number;
   percent_of_budget: number;
   limit_state: string;
+  estimate_ai_eur: number;
+  actual_ai_eur: number;
+  infrastructure_eur: number;
+  storage_eur: number;
+  external_api_eur: number;
   by_agent: { agent_key: string; cost_eur: number; calls: number }[];
   by_model: { model: string; cost_eur: number; calls: number }[];
   recent: {
@@ -103,6 +108,30 @@ export function CostPanel({ projectId }: { projectId: string }) {
         <div>
           <span className="muted">Used</span>
           <strong>{cost.percent_of_budget}%</strong>
+        </div>
+      </div>
+
+      <h3>Cost types</h3>
+      <div className="cost-metrics">
+        <div>
+          <span className="muted">AI estimate</span>
+          <strong>{formatCostDual(cost.estimate_ai_eur)}</strong>
+        </div>
+        <div>
+          <span className="muted">Actual AI</span>
+          <strong>{formatCostDual(cost.actual_ai_eur)}</strong>
+        </div>
+        <div>
+          <span className="muted">Infrastructure</span>
+          <strong>{formatCostDual(cost.infrastructure_eur)}</strong>
+        </div>
+        <div>
+          <span className="muted">Storage</span>
+          <strong>{formatCostDual(cost.storage_eur)}</strong>
+        </div>
+        <div>
+          <span className="muted">External APIs</span>
+          <strong>{formatCostDual(cost.external_api_eur)}</strong>
         </div>
       </div>
 

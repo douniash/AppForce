@@ -56,6 +56,84 @@ def test_deferred_maui_profile_is_rejected(client):
     assert response.json()["error"]["code"] == "deferred_profile"
 
 
+def _force_maui_profile(project_id: str) -> None:
+    from app.db import SessionLocal
+    from app.models.tables import ProjectProfile
+
+    db = SessionLocal()
+    try:
+        row = db.query(ProjectProfile).filter(ProjectProfile.project_id == project_id).one()
+        row.profile_key = "mobile-maui"
+        row.target = "android"
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_migrate_maui_project_to_flutter(client):
+    created = _create(client, name="Gym Mobile", profiles=["mobile-flutter"])
+    project_id = created.json()["id"]
+    _force_maui_profile(project_id)
+
+    migrated = client.post(f"/projects/{project_id}/migrate-mobile")
+    assert migrated.status_code == 200
+    assert migrated.json()["profiles"] == [{"profile_key": "mobile-flutter", "target": "android"}]
+
+    again = client.post(f"/projects/{project_id}/migrate-mobile")
+    assert again.status_code == 200
+    assert again.json()["profiles"] == [{"profile_key": "mobile-flutter", "target": "android"}]
+
+
+def test_migrate_mobile_rejects_non_maui_project(client):
+    project_id = _create(client).json()["id"]
+    response = client.post(f"/projects/{project_id}/migrate-mobile")
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "not_maui_project"
+
+
+def test_migrate_mobile_keeps_the_api_profile(client):
+    created = _create(client, name="Gym Mobile", profiles=["rest-fastapi", "mobile-flutter"])
+    project_id = created.json()["id"]
+    from app.db import SessionLocal
+    from app.models.tables import ProjectProfile
+
+    db = SessionLocal()
+    try:
+        row = (
+            db.query(ProjectProfile)
+            .filter(ProjectProfile.project_id == project_id, ProjectProfile.profile_key == "mobile-flutter")
+            .one()
+        )
+        row.profile_key = "mobile-maui"
+        db.commit()
+    finally:
+        db.close()
+
+    migrated = client.post(f"/projects/{project_id}/migrate-mobile")
+    assert migrated.status_code == 200
+    keys = {(item["profile_key"], item["target"]) for item in migrated.json()["profiles"]}
+    assert keys == {("rest-fastapi", None), ("mobile-flutter", "android")}
+
+
+def test_migrate_mobile_blocked_while_run_is_active(client):
+    created = _create(client, name="Gym Mobile", profiles=["mobile-flutter"])
+    project_id = created.json()["id"]
+    _force_maui_profile(project_id)
+    from app.db import SessionLocal
+    from app.models.tables import WorkflowRun
+
+    db = SessionLocal()
+    try:
+        db.add(WorkflowRun(project_id=project_id, template_key="new_mobile", status="running"))
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.post(f"/projects/{project_id}/migrate-mobile")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "run_already_active"
+
+
 def test_mobile_profile_defaults_to_android(client):
     created = _create(client, name="Mobile", profiles=["mobile-flutter"])
     assert created.status_code == 201

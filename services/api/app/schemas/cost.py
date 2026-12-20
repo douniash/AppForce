@@ -40,6 +40,11 @@ class ProjectCostOut(BaseModel):
     percent_of_budget: float
     limit_state: str = "ok"
     estimated_usd_month: float
+    estimate_ai_eur: float = 0.0
+    actual_ai_eur: float = 0.0
+    infrastructure_eur: float = 0.0
+    storage_eur: float = 0.0
+    external_api_eur: float = 0.0
     by_agent: list[CostAgentRow] = []
     by_model: list[CostModelRow] = []
     recent: list[UsageRecordOut]

@@ -22,7 +22,9 @@ from app.services.factory import (
     resume_after_gate,
     resume_stagnation,
 )
+from app.services.memory import remember
 from app.services.requirements_helpers import load_version, refresh_plan_if_stale
+from app.services.security_scan import merge_block_reason
 
 router = APIRouter(prefix="/approvals", tags=["approvals"])
 
@@ -109,6 +111,11 @@ def decide_approval(
     if approval.status != "open":
         raise HTTPException(status_code=409, detail=error_dict("already_decided", "Approval closed"))
 
+    if approval.type == "merge" and body.decision == "approved":
+        reason = merge_block_reason(db, approval.project_id)
+        if reason:
+            raise HTTPException(status_code=409, detail=error_dict("merge_blocked", reason))
+
     project = db.get(Project, approval.project_id)
     version = None
     if approval.requirement_version_id:
@@ -139,6 +146,13 @@ def decide_approval(
             version.status = "approved"
             version.approved_at = now
             project.status = "planned"
+            remember(
+                db,
+                scope="project",
+                scope_id=project.id,
+                kind="decision",
+                body=(version.plan_summary or "Plan approved")[:4000],
+            )
         else:
             version.status = "open"
             project.status = "requirements"

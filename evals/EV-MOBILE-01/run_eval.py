@@ -42,7 +42,7 @@ def _write_fixture(root: Path) -> None:
     test.write_text(
         "import 'dart:io';\n"
         "import 'package:flutter_test/flutter_test.dart';\n"
-        "import 'package:mobile_app/main.dart';\n"
+        "import '../lib/main.dart';\n"
         "void main() {\n"
         "  test('screen source uses the bookings path', () {\n"
         "    final source = File('lib/main.dart').readAsStringSync();\n"

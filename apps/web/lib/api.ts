@@ -64,6 +64,20 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export async function apiDelete<T>(path: string): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, { method: "DELETE" });
+  } catch (cause) {
+    throw new Error(apiUnreachableMessage(cause));
+  }
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as ApiError | null;
+    throw new Error(apiErrorMessage(err, res.statusText));
+  }
+  return res.json() as Promise<T>;
+}
+
 export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
   let res: Response;
   try {

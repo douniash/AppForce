@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { apiGet, apiPost } from "@/lib/api";
+import { apiDelete, apiGet, apiPost } from "@/lib/api";
 import { formatCostDual } from "@/lib/format-cost";
 import { projectActivity } from "@/lib/project-activity.mjs";
 
@@ -59,6 +59,28 @@ type Run = {
   limit_state?: string;
 };
 
+type Project = {
+  id: string;
+  profiles: { profile_key: string; target?: string | null }[];
+};
+
+type Preview = {
+  url: string | null;
+  port: number;
+  status: string;
+};
+
+type CiStatus = {
+  status: string;
+  detail: string;
+};
+
+type Scan = {
+  critical: number;
+  status: string;
+  findings: { severity: string; package: string; detail: string }[];
+};
+
 type Props = {
   projectId: string;
   onProjectStatus?: (status: string) => void;
@@ -66,6 +88,7 @@ type Props = {
 
 export function FactoryRun({ projectId, onProjectStatus }: Props) {
   const [runs, setRuns] = useState<Run[]>([]);
+  const [profiles, setProfiles] = useState<Project["profiles"]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dockerMessage, setDockerMessage] = useState<string | null>(null);
@@ -75,15 +98,26 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
   const [instruction, setInstruction] = useState("");
   const [priority, setPriority] = useState("10");
   const retriedRun = useRef<string | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [ci, setCi] = useState<CiStatus | null>(null);
+  const [scan, setScan] = useState<Scan | null>(null);
 
   const load = useCallback(async () => {
-    const [runRows, docker] = await Promise.all([
+    const [runRows, docker, project, previewRow, ciRow, scanRow] = await Promise.all([
       apiGet<Run[]>(`/projects/${projectId}/runs`),
       apiGet<{ available: boolean; message: string }>("/platform/docker-status"),
+      apiGet<Project>(`/projects/${projectId}`),
+      apiGet<Preview>(`/projects/${projectId}/preview`),
+      apiGet<CiStatus>(`/projects/${projectId}/ci`),
+      apiGet<Scan>(`/projects/${projectId}/security-scan`),
     ]);
     setRuns(runRows);
+    setProfiles(project.profiles);
     setDockerMessage(docker.message);
     setDockerOk(docker.available);
+    setPreview(previewRow);
+    setCi(ciRow);
+    setScan(scanRow);
     window.dispatchEvent(new CustomEvent("inbox-changed"));
   }, [projectId]);
 
@@ -133,6 +167,58 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
     retriedRun.current = active.id;
     void retrySandbox();
   }, [active, sandboxBlocked]);
+
+  const needsFlutterMigration = profiles.some((profile) => profile.profile_key === "mobile-maui");
+  const hasWeb = profiles.some((profile) => profile.profile_key === "web-next");
+
+  async function startPreview() {
+    setBusy(true);
+    setError(null);
+    try {
+      setPreview(await apiPost<Preview>(`/projects/${projectId}/preview`, {}));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Preview failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function stopPreview() {
+    setBusy(true);
+    setError(null);
+    try {
+      setPreview(await apiDelete<Preview>(`/projects/${projectId}/preview`));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Stop preview failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runScan() {
+    setBusy(true);
+    setError(null);
+    try {
+      setScan(await apiPost<Scan>(`/projects/${projectId}/security-scan`, {}));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Scan failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function migrateToFlutter() {
+    setBusy(true);
+    setError(null);
+    try {
+      await apiPost<Project>(`/projects/${projectId}/migrate-mobile`, {});
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Migration failed");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function startBuild() {
     setBusy(true);
@@ -244,7 +330,12 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
             Developer and QA tasks run allowlisted commands in Docker (Node 22, Python 3.12, and Flutter Android).
           </p>
         </div>
-        {!active && (
+        {needsFlutterMigration && (
+          <button type="button" onClick={() => void migrateToFlutter()} disabled={busy}>
+            {busy ? "Migrating…" : "Migrate to Flutter"}
+          </button>
+        )}
+        {!active && !needsFlutterMigration && (
           <button type="button" onClick={() => void startBuild()} disabled={busy}>
             {busy ? "Starting…" : "Start build"}
           </button>
@@ -275,6 +366,48 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
           </div>
         )}
       </header>
+
+      {hasWeb && (
+        <div className="factory-preview">
+          <p className="muted">
+            Preview stays on this computer at 127.0.0.1
+            {preview?.url ? (
+              <>
+                {": "}
+                <a href={preview.url} target="_blank" rel="noreferrer">
+                  {preview.url}
+                </a>
+              </>
+            ) : (
+              ". Start it after the web app builds."
+            )}
+          </p>
+          <div className="factory-controls">
+            <button type="button" onClick={() => void startPreview()} disabled={busy || !dockerOk}>
+              {busy ? "Working…" : "Start preview"}
+            </button>
+            {preview?.status === "running" && (
+              <button type="button" className="secondary" onClick={() => void stopPreview()} disabled={busy}>
+                Stop preview
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="factory-preview">
+        <p className="muted">
+          CI: {ci?.status ?? "pending"}
+          {ci?.detail ? ` — ${ci.detail}` : ""}
+        </p>
+        <p className="muted">
+          Security scan: {scan?.status ?? "pending"}
+          {scan ? ` · critical findings ${scan.critical}` : ""}
+        </p>
+        <button type="button" className="secondary" onClick={() => void runScan()} disabled={busy || !dockerOk}>
+          Run security scan
+        </button>
+      </div>
 
       {dockerMessage && (
         <p className={`factory-docker-hint ${dockerOk ? "ok" : "pending"}`}>

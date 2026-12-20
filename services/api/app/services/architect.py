@@ -13,6 +13,7 @@ from app.models.tables import AgentPromptVersion, Artifact, Project, Requirement
 from app.services import gateway
 from app.services.analyst import _extract_json_object
 from app.services.cost import record_usage
+from app.services.memory import context_block, remember
 from app.services.sandbox import workspace_dir
 
 ARCHITECT_MAX_TOKENS = 12000
@@ -78,6 +79,9 @@ def write_contract(
     )
     system = (prompt.instructions if prompt else "You are the Solution Architect.") + ARCHITECT_JSON_INSTRUCTION
     user = "Approved implementation plan:\n\n" + _plan_excerpt(version)
+    memory = context_block(db, project_id=project.id, agent_key="architect", query=version.plan_summary or "")
+    if memory:
+        user += "\n\n" + memory
     if feedback and feedback.strip():
         user += "\n\nThe Product Owner rejected the previous contract. Revise it.\n" + feedback.strip()
 
@@ -111,6 +115,7 @@ def write_contract(
     adr_path.parent.mkdir(parents=True, exist_ok=True)
     contract_path.write_text(json.dumps(parsed["openapi"], indent=2), encoding="utf-8")
     adr_path.write_text(parsed["adr"], encoding="utf-8")
+    remember(db, scope="project", scope_id=project.id, kind="adr", body=parsed["adr"])
     parsed["openapi_text"] = contract_path.read_text(encoding="utf-8")
     return parsed
 
@@ -189,6 +194,7 @@ def write_screen_contract(
     adr_path.parent.mkdir(parents=True, exist_ok=True)
     contract_path.write_text(json.dumps(screen, indent=2), encoding="utf-8")
     adr_path.write_text(adr.strip(), encoding="utf-8")
+    remember(db, scope="project", scope_id=project.id, kind="adr", body=adr.strip())
     return {
         "summary": str(data.get("summary") or "Screen contract ready for review.")[:500],
         "screen_text": contract_path.read_text(encoding="utf-8"),

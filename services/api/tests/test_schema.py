@@ -9,10 +9,11 @@ from tests.conftest import reset_test_schema, truncate_and_seed
 def test_empty_database_reaches_migration_head(client):
     with engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    assert version == "0001_baseline"
+    assert version == "0002_p5_memory"
     tables = set(inspect(engine).get_table_names())
     assert "tasks" in tables
     assert "projects" in tables
+    assert "memory_items" in tables
 
 
 def test_existing_database_is_stamped_without_losing_rows(client):
@@ -35,7 +36,7 @@ def test_existing_database_is_stamped_without_losing_rows(client):
         db.close()
     with engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    assert version == "0001_baseline"
+    assert version == "0002_p5_memory"
 
     reset_test_schema()
     upgrade_schema()

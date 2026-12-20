@@ -93,7 +93,7 @@ def process_job(db: Session, job: Job) -> None:
                 return
             task = db.get(Task, task_id)
             run = db.get(WorkflowRun, task.run_id) if task else None
-            if task and run and task.status == "ready" and run.status == "running":
+            if task and run and run.status == "running" and task.status in ("ready", "running"):
                 pending = db.scalar(
                     select(Job.id).where(
                         Job.task_id == task.id,
@@ -102,6 +102,9 @@ def process_job(db: Session, job: Job) -> None:
                     )
                 )
                 if not pending:
+                    if task.status == "running":
+                        task.status = "ready"
+                        task.finished_at = None
                     enqueue_execute_task(db, task)
         else:
             job.status = "failed"

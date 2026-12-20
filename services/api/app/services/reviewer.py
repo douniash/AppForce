@@ -13,6 +13,7 @@ from app.services import gateway
 from app.services.analyst import _extract_json_object
 from app.services.cost import record_usage
 from app.services.developer import _contract_paths_summary
+from app.services.memory import context_block
 from app.services.sandbox import workspace_dir
 
 REVIEWER_MAX_TOKENS = 4096
@@ -143,6 +144,15 @@ def write_review(
         f"Workspace files:\n{_file_excerpts(project.id, root)}\n\n"
         f"Recent artifacts:\n{_artifact_digest(db, run)}"
     )
+    memory = context_block(
+        db,
+        project_id=project.id,
+        agent_key="reviewer",
+        task_id=task.id,
+        query=f"{task.key} {paths}",
+    )
+    if memory:
+        user += "\n\n" + memory
     if feedback and feedback.strip():
         user += "\n\nThe Product Owner rejected the previous review. Revise it.\n" + feedback.strip()[:4000]
 

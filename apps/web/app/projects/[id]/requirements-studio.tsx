@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { apiGet, apiPost } from "@/lib/api";
+import { confirmDeleteProject, deleteProjectById } from "../delete-project";
 import { apiPostAnalystStream, livePreviewFromStream } from "@/lib/stream";
 import { InvolvementForm, type Interaction } from "./involvement-form";
 import { ProjectActivity } from "./project-activity";
@@ -65,6 +67,8 @@ export function RequirementsStudio({
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const router = useRouter();
   const [streamBuffer, setStreamBuffer] = useState("");
   const [livePreview, setLivePreview] = useState<string | null>(null);
   const [tab, setTab] = useState<StudioTab>("action");
@@ -239,6 +243,22 @@ export function RequirementsStudio({
     setExpandedTypes((prev) => ({ ...prev, [type]: !prev[type] }));
   }
 
+  async function deleteCurrentProject() {
+    if (!project || !confirmDeleteProject(project.name)) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      const result = await deleteProjectById(project.id);
+      if (result.detail) {
+        window.alert(result.detail);
+      }
+      router.push("/projects");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Delete failed");
+      setDeleting(false);
+    }
+  }
+
   if (!project || !session || !v) {
     return (
       <>
@@ -276,6 +296,14 @@ export function RequirementsStudio({
               {pendingCount > 0 && (
                 <span className="chip chip-alert">{pendingCount} action needed</span>
               )}
+              <button
+                type="button"
+                className="project-delete"
+                disabled={deleting}
+                onClick={() => void deleteCurrentProject()}
+              >
+                {deleting ? "Deleting…" : "Delete"}
+              </button>
             </div>
           </div>
           <ProjectActivity projectId={projectId} />

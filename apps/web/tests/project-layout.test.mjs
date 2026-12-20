@@ -40,3 +40,38 @@ test("new projects select Flutter Android", () => {
 test("factory panel names the Flutter Android sandbox", () => {
   assert.match(factoryRun, /Flutter Android/);
 });
+
+test("factory panel can migrate a MAUI project to Flutter", () => {
+  assert.match(factoryRun, /Migrate to Flutter/);
+  assert.match(factoryRun, /\/migrate-mobile/);
+});
+
+test("factory panel can start a localhost preview and show CI and scan status", () => {
+  assert.match(factoryRun, /Start preview/);
+  assert.match(factoryRun, /\/preview/);
+  assert.match(factoryRun, /127\.0\.0\.1/);
+  assert.match(factoryRun, /Run security scan/);
+  assert.match(factoryRun, /\/security-scan/);
+  assert.match(factoryRun, /\/ci/);
+});
+
+test("cost panel shows the P5 cost types", () => {
+  const costPanel = readFileSync(join(root, "app", "projects", "[id]", "cost-panel.tsx"), "utf8");
+  assert.match(costPanel, /AI estimate/);
+  assert.match(costPanel, /Actual AI/);
+  assert.match(costPanel, /Infrastructure/);
+  assert.match(costPanel, /Storage/);
+  assert.match(costPanel, /External APIs/);
+});
+
+test("projects can be deleted from the list and the project page", () => {
+  const deleteHelper = readFileSync(join(root, "app", "projects", "delete-project.tsx"), "utf8");
+  const api = readFileSync(join(root, "lib", "api.ts"), "utf8");
+  assert.match(projectList, /Delete/);
+  assert.match(projectList, /confirmDeleteProject/);
+  assert.match(studio, /Delete/);
+  assert.match(studio, /confirmDeleteProject/);
+  assert.match(deleteHelper, /Type the project name to confirm/);
+  assert.match(api, /export async function apiDelete/);
+  assert.match(css, /\.project-delete/);
+});

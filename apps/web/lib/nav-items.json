@@ -26,12 +26,7 @@
           "href": null,
           "reason": "Available in a later phase"
         },
-        {
-          "id": "knowledge",
-          "label": "Knowledge Base",
-          "href": null,
-          "reason": "Available in a later phase"
-        }
+        { "id": "knowledge", "label": "Knowledge Base", "href": "/knowledge" }
       ]
     },
     {
@@ -53,7 +48,7 @@
           "id": "deployments",
           "label": "Deployments",
           "href": null,
-          "reason": "Preview and deploy are planned for a later phase"
+          "reason": "Preview stays on the project page"
         },
         { "id": "events", "label": "Event viewer", "href": "/events" },
         { "id": "notifications", "label": "Notifications", "href": "/notifications" },

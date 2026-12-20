@@ -1,5 +1,5 @@
 from app.db import SessionLocal
-from app.models.tables import Project, RequirementVersion, Task, WorkflowRun
+from app.models.tables import Artifact, Project, RequirementVersion, Task, WorkflowRun
 
 
 def _planned_project(client, profiles, mobile_target=None):
@@ -52,6 +52,24 @@ def test_web_run_creates_template_tasks(client):
     again = client.post(f"/projects/{project_id}/runs")
     assert again.status_code == 409
     assert again.json()["error"]["code"] == "run_already_active"
+
+
+def test_mobile_run_starts_at_screen_contract_when_api_exists(client):
+    project_id = _planned_project(client, ["rest-fastapi", "mobile-flutter"], mobile_target="android")
+    db = SessionLocal()
+    try:
+        db.add(Artifact(project_id=project_id, type="openapi", title="API", body="{}"))
+        db.commit()
+    finally:
+        db.close()
+    started = client.post(f"/projects/{project_id}/runs")
+    assert started.status_code == 201
+    body = started.json()
+    keys = [task["key"] for task in body["tasks"]]
+    assert "api_contract" not in keys
+    screen = next(task for task in body["tasks"] if task["key"] == "screen_contract")
+    assert screen["status"] == "ready"
+    assert body["status"] == "running"
 
 
 def test_mobile_run_requires_api_contract(client):

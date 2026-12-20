@@ -54,6 +54,7 @@ def truncate_and_seed() -> None:
         "cost_reservations",
         "jobs",
         "usage_records",
+        "memory_items",
         "notifications",
         "approvals",
         "artifacts",
