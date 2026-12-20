@@ -207,6 +207,18 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
     }
   }
 
+  async function refreshCi() {
+    setBusy(true);
+    setError(null);
+    try {
+      setCi(await apiPost<CiStatus>(`/projects/${projectId}/ci/refresh`, {}));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "CI refresh failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function migrateToFlutter() {
     setBusy(true);
     setError(null);
@@ -404,9 +416,14 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
           Security scan: {scan?.status ?? "pending"}
           {scan ? ` · critical findings ${scan.critical}` : ""}
         </p>
-        <button type="button" className="secondary" onClick={() => void runScan()} disabled={busy || !dockerOk}>
-          Run security scan
-        </button>
+        <div className="factory-controls">
+          <button type="button" className="secondary" onClick={() => void refreshCi()} disabled={busy}>
+            Refresh CI
+          </button>
+          <button type="button" className="secondary" onClick={() => void runScan()} disabled={busy || !dockerOk}>
+            Run security scan
+          </button>
+        </div>
       </div>
 
       {dockerMessage && (

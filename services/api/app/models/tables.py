@@ -316,6 +316,7 @@ class RepositoryBinding(Base):
     default_branch: Mapped[str] = mapped_column(String(64), nullable=False, default="develop")
     develop_branch: Mapped[str] = mapped_column(String(64), nullable=False, default="develop")
     remote_url: Mapped[str] = mapped_column(String(512), nullable=False)
+    origin: Mapped[str] = mapped_column(String(16), nullable=False, default="created")
     pull_request_url: Mapped[str | None] = mapped_column(String(512))
     pull_request_branch: Mapped[str | None] = mapped_column(String(128))
 

@@ -116,22 +116,27 @@ export function CostPanel({ projectId }: { projectId: string }) {
         <div>
           <span className="muted">AI estimate</span>
           <strong>{formatCostDual(cost.estimate_ai_eur)}</strong>
+          <span className="cost-type-help">Reserved for tasks that have not finished yet.</span>
         </div>
         <div>
           <span className="muted">Actual AI</span>
           <strong>{formatCostDual(cost.actual_ai_eur)}</strong>
+          <span className="cost-type-help">Model charges already recorded for this project.</span>
         </div>
         <div>
           <span className="muted">Infrastructure</span>
           <strong>{formatCostDual(cost.infrastructure_eur)}</strong>
+          <span className="cost-type-help">Compute and hosting. Stays at zero until invoices exist.</span>
         </div>
         <div>
           <span className="muted">Storage</span>
           <strong>{formatCostDual(cost.storage_eur)}</strong>
+          <span className="cost-type-help">Disk and stored artifacts. Stays at zero until invoices exist.</span>
         </div>
         <div>
           <span className="muted">External APIs</span>
           <strong>{formatCostDual(cost.external_api_eur)}</strong>
+          <span className="cost-type-help">Paid third-party APIs. Stays at zero until invoices exist.</span>
         </div>
       </div>
 

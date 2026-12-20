@@ -15,6 +15,7 @@ from app.models.tables import Artifact, Project, Task
 from app.services import gateway
 from app.services.analyst import _extract_json_object
 from app.services.cost import record_usage
+from app.services.intelligence import intelligence_block
 from app.services.memory import context_block
 from app.services.sandbox import workspace_dir
 
@@ -65,6 +66,15 @@ _TASK_HINTS = {
         "Add apps/web/next.config.js with experimental.cpus set to 1, apps/web/app/layout.tsx, apps/web/app/page.tsx with a booking form for the approved API, "
         "and apps/web/booking.test.js using node:test that asserts the page or client uses /sessions and /bookings. "
         "Keep the app small. The sandbox runs npm install, npm test, and npm run build."
+    ),
+    "change_impl": (
+        "This repository already exists. Read the repository intelligence before you change anything. "
+        "Implement only the approved requirements. Do not recreate the application from a scaffold. "
+        "Keep existing tests passing and stay inside the ownership globs."
+    ),
+    "qa_change": (
+        "Add or update tests for the approved change in this existing repository. "
+        "Do not rewrite the application. Keep the tests runnable with the project's existing test command."
     ),
 }
 
@@ -240,6 +250,9 @@ def write_implementation(
     )
     if feedback and feedback.strip():
         user += "\n\nThe previous attempt failed. Fix it.\n" + feedback.strip()[:4000]
+    intelligence = intelligence_block(db, project.id)
+    if intelligence:
+        user += "\n\n" + intelligence
     memory = context_block(
         db,
         project_id=project.id,

@@ -15,7 +15,7 @@
 - Προτεραιότητα: Must. Φάση: P1.
 - Ο χρήστης δημιουργεί project με όνομα, περιγραφή και κατηγορία.
 - Κατηγορίες: `new_application`, `maintenance`, `enhancement`, `migration`, `assessment`, `security_optimization`.
-- Στο MVP η κατηγορία `new_application` εκτελεί workflow. Οι υπόλοιπες αποθηκεύονται και εμφανίζονται, και εκτελούνται από τη φάση P6 και μετά.
+- Η κατηγορία `new_application` εκτελεί workflow νέας εφαρμογής. Από τη φάση P6 οι υπόλοιπες κατηγορίες συνδέουν υπάρχον repo και εκτελούν το template `existing_change`.
 
 ### FR-PRJ-02 — Προφίλ στο project
 - Προτεραιότητα: Must. Φάση: P1.

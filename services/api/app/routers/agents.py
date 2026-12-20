@@ -4,8 +4,9 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models.tables import AgentDefinition, AgentPromptVersion, AuditEvent
-from app.schemas.agents import AgentOut, AgentPatch
+from app.schemas.agents import AgentOut, AgentPatch, AgentScoreOut
 from app.schemas.common import error_dict
+from app.services.scores import agent_scores
 
 router = APIRouter(prefix="/agents", tags=["agents"])
 
@@ -35,6 +36,11 @@ def _agent_out(db: Session, agent: AgentDefinition) -> AgentOut:
 def list_agents(db: Session = Depends(get_db)) -> list[AgentOut]:
     agents = db.scalars(select(AgentDefinition).order_by(AgentDefinition.key)).all()
     return [_agent_out(db, a) for a in agents]
+
+
+@router.get("/scores", response_model=list[AgentScoreOut])
+def list_agent_scores(db: Session = Depends(get_db)) -> list[AgentScoreOut]:
+    return [AgentScoreOut(**row) for row in agent_scores(db)]
 
 
 @router.patch("/{agent_key}", response_model=AgentOut)

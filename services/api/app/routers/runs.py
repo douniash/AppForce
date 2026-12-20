@@ -56,6 +56,7 @@ def create_project_run(project_id: str, db: Session = Depends(get_db)) -> RunOut
             "no_approved_requirements": "Approve a requirements plan before starting the factory",
             "missing_profiles": "Project is missing stack profiles required by the template",
             "missing_api_contract": "Mobile runs need a passed API contract or the rest-fastapi profile",
+            "missing_repository": "Connect an existing GitHub repository before starting this workflow",
             "empty_template": "Workflow template has no tasks",
             "platform_month_limit": "Platform AI cost this month reached the EUR 100 cap. New runs stay closed.",
         }

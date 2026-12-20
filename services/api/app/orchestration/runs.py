@@ -17,11 +17,14 @@ from app.models.tables import (
 )
 from app.orchestration.common import ACTIVE_RUN_STATUSES, _utcnow, run_progress
 from app.orchestration.gates import _gated_task_keys, promote_ready_tasks
+from app.services.connect_repo import EXISTING_CATEGORIES
 from app.services.cost import platform_cost_month
 from app.services.docker_status import docker_available
 
 
 def _template_for_project(project: Project) -> str:
+    if project.category in EXISTING_CATEGORIES:
+        return "existing_change"
     keys = {item.profile_key for item in project.profiles}
     if ("mobile-flutter" in keys or "mobile-maui" in keys) and "web-next" not in keys:
         return "new_mobile"
@@ -52,6 +55,10 @@ def start_run(db: Session, project_id: str, *, template_key: str | None = None) 
     template = db.get(WorkflowTemplate, template_key)
     if not template:
         raise ValueError("template_not_found")
+    if template_key == "existing_change" or project.category in EXISTING_CATEGORIES:
+        binding = db.get(RepositoryBinding, project_id)
+        if binding is None or (binding.origin or "created") != "connected":
+            raise ValueError("missing_repository")
     if template_key == "new_mobile":
         has_openapi = db.scalar(
             select(Artifact.id).where(Artifact.project_id == project_id, Artifact.type == "openapi")

@@ -108,7 +108,8 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: st
             handle_task_failure(db, run, task, str(exc), command="git_worktree")
             return
 
-    if task.agent_key in ("developer", "mobile_developer"):
+    sandbox_preview = task.source_key or task.key
+    if task.agent_key in ("developer", "mobile_developer") or sandbox_preview == "qa_change":
         if not project:
             task.status = "failed"
             task.last_error = "Project not found"
@@ -160,6 +161,12 @@ def _run_sandbox_task(db: Session, run: WorkflowRun, task: Task, *, feedback: st
             _run_profile_tests(db, run, task, work_root)
         except (WorktreeError, RuntimeError) as exc:
             handle_task_failure(db, run, task, str(exc), command="profile_tests")
+            return
+    elif sandbox_key in ("change_impl", "qa_change"):
+        try:
+            _run_existing_tests(db, run, task, work_root)
+        except (WorktreeError, RuntimeError) as exc:
+            handle_task_failure(db, run, task, str(exc), command="existing_tests")
             return
     else:
         try:
@@ -267,6 +274,55 @@ def _requeue_gated_task(db: Session, task_id: str, notes: str | None, *, default
             project.status = "building"
 
 
+def _run_repo_intel_task(db: Session, run: WorkflowRun, task: Task) -> None:
+    from app.services.intelligence import store_intelligence
+
+    project = db.get(Project, run.project_id)
+    if not project:
+        task.status = "failed"
+        task.last_error = "Project not found"
+        task.finished_at = _utcnow()
+        run.status = "failed"
+        return
+    try:
+        root = prepare_task_worktree(db, project, run, task)
+        store_intelligence(db, project, root, task_id=task.id)
+    except WorktreeError as exc:
+        handle_task_failure(db, run, task, str(exc), command="git_worktree")
+        return
+    task.status = "passed"
+    task.finished_at = _utcnow()
+    db.flush()
+    on_task_finished(db, task.id)
+
+
+def _run_existing_tests(db: Session, run: WorkflowRun, task: Task, root) -> None:
+    from app.services.sandbox import existing_test_targets
+
+    if root is None:
+        raise RuntimeError("Existing repository worktree is missing")
+    targets = existing_test_targets(
+        root,
+        mobile_target=_mobile_target(db, run.project_id),
+        mobile_profile=_mobile_profile_key(db, run.project_id),
+    )
+    if not targets:
+        raise RuntimeError("No existing tests found in the connected repository")
+    for image, workdir, commands in targets:
+        result = run_commands(
+            project_id=run.project_id,
+            image=image,
+            workdir=workdir,
+            commands=commands,
+            host_root=root,
+            timeout_seconds=_runtime_seconds(db, task),
+        )
+        _record_sandbox_result(db, run, task, result)
+        if result.exit_code != 0:
+            detail = (result.stderr or result.stdout or "existing tests failed").strip()
+            raise WorktreeError(detail[:1500])
+
+
 def _run_architect_task(db: Session, run: WorkflowRun, task: Task, *, feedback: str | None) -> None:
     from app.services.requirements_helpers import load_version
 
@@ -363,7 +419,14 @@ def _run_architect_task(db: Session, run: WorkflowRun, task: Task, *, feedback: 
 
 def _run_profile_tests(db: Session, run: WorkflowRun, task: Task, root) -> None:
     """Run each profile test command on the integrated tree before review."""
-    keys = [item.key for item in run.tasks if item.key in ("database", "api_impl", "web_impl", "mobile_impl")]
+    keys = [
+        item.key
+        for item in run.tasks
+        if item.key in ("database", "api_impl", "web_impl", "mobile_impl", "change_impl")
+    ]
+    if "change_impl" in keys:
+        _run_existing_tests(db, run, task, root)
+        return
     for key in keys:
         image, workdir, commands = prepare_workspace(
             run.project_id,
@@ -480,7 +543,7 @@ def _run_reviewer_task(db: Session, run: WorkflowRun, task: Task, *, feedback: s
         )
     )
     if review["verdict"] != "approve":
-        for owner_key in ("api_impl", "web_impl", "mobile_impl"):
+        for owner_key in ("api_impl", "web_impl", "mobile_impl", "change_impl"):
             owner = next((item for item in run.tasks if item.key == owner_key), None)
             if owner:
                 _open_defect(db, run, owner, review["markdown"])
@@ -610,7 +673,9 @@ def execute_task_stub(db: Session, task_id: str) -> bool:
     task.started_at = task.started_at or _utcnow()
     task.last_error = None
 
-    if task.agent_key in SANDBOX_AGENT_KEYS:
+    if task.key == "repo_intel":
+        _run_repo_intel_task(db, run, task)
+    elif task.agent_key in SANDBOX_AGENT_KEYS:
         _run_sandbox_task(db, run, task, feedback=feedback)
     elif task.agent_key == "architect":
         _run_architect_task(db, run, task, feedback=feedback)

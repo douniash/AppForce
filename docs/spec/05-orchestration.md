@@ -53,7 +53,13 @@ flowchart TD
 
 Το template έχει ένα target, Android. Δεν υπάρχει παράλληλο Windows target.
 
-## 5.5 File ownership και integrator
+## 5.5 Template `existing_change`
+
+Φάση P6. Για κατηγορίες εκτός `new_application`. Προϋπόθεση: συνδεδεμένο υπάρχον repo και εγκεκριμένες απαιτήσεις.
+
+Στάδια: `repo_intel` γράφει inventory πριν από αλλαγές → `change_impl` αλλάζει τον υπάρχοντα κώδικα χωρίς scaffold νέας εφαρμογής → `qa_change` τρέχει τα υπάρχοντα tests → review → PR προς `develop`.
+
+## 5.6 File ownership και integrator
 
 Πριν το `running`, το task έχει λίστα glob. Το `write_files` αποτυγχάνει εκτός λίστας και το γεγονός γράφεται στο ίχνος.
 
@@ -65,11 +71,11 @@ flowchart TD
 4. Τρέχει τα test commands όλων των εμπλεκόμενων προφίλ.
 5. Μόνο τότε επιτρέπεται το PR.
 
-## 5.6 Checkpoints
+## 5.7 Checkpoints
 
 Στο τέλος κάθε επιτυχημένου tool call γράφεται checkpoint: task id, σειρά, artifact ids, git sha του worktree. Το retry συνεχίζει από το τελευταίο checkpoint αντί να ξανακάνει τα επιτυχημένα calls, εκτός αν το σφάλμα είναι στο ίδιο το τελευταίο call.
 
-## 5.7 Stop conditions
+## 5.8 Stop conditions
 
 Το task σταματά και δεν ξαναμπαίνει μόνο του σε `ready` όταν ισχύει οποιοδήποτε:
 
@@ -80,7 +86,7 @@ flowchart TD
 - Το sandbox δεν είναι διαθέσιμο.
 - Το υπόλοιπο budget του project δεν καλύπτει νέα δέσμευση.
 
-## 5.8 Ενέργειες χρήστη
+## 5.9 Ενέργειες χρήστη
 
 | Ενέργεια | Αποτέλεσμα |
 |---|---|
@@ -90,13 +96,13 @@ flowchart TD
 | Redirect | Νέο σχόλιο χρήστη μπαίνει στο context και το task επιστρέφει σε `ready`. |
 | Retry from checkpoint | Μηδενίζει τον μετρητή retries μόνο αν το ζητήσει ρητά ο χρήστης, και ξαναδεσμεύει κόστος. |
 
-## 5.9 Πρόοδος
+## 5.10 Πρόοδος
 
 `progress = passed tasks / tasks that belong to the approved plan`.
 
 Tasks που προστέθηκαν ως defects μετράνε στον παρονομαστή. Ακυρωμένα tasks βγαίνουν και από τους δύο όρους.
 
-## 5.10 Ουρά jobs
+## 5.11 Ουρά jobs
 
 Κάθε μετάβαση που χρειάζεται εργασία εκτός του HTTP request γράφει γραμμή στον πίνακα `jobs` (κεφάλαιο 7).
 
@@ -106,7 +112,7 @@ Tasks που προστέθηκαν ως defects μετράνε στον παρ�
 
 Η σειρά προτεραιότητας: `integrate_branches` και `open_pull_request` χαμηλότερα από `execute_task` των tasks που μπλοκάρουν την πρόοδο, ώστε ένα run να μην ανοίγει PR πριν κλείσουν τα tests.
 
-## 5.11 Σκελετός `workflow_templates.definition`
+## 5.12 Σκελετός `workflow_templates.definition`
 
 Το JSON του template `new_web_api` είναι λίστα κόμβων. Κάθε κόμβος έχει `key`, `agent_key`, `ownership_globs`, `depends_on` (array keys).
 

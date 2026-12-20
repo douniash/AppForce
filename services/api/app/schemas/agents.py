@@ -17,6 +17,14 @@ class AgentOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class AgentScoreOut(BaseModel):
+    agent_key: str
+    tasks: int
+    success_rate: float
+    first_pass_rate: float
+    avg_cost_eur: float
+
+
 class AgentPatch(BaseModel):
     max_cost_eur_per_task: float | None = Field(default=None, gt=0, le=100)
     max_runtime_minutes: int | None = Field(default=None, gt=0, le=240)

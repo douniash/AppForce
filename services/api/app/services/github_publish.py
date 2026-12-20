@@ -166,6 +166,7 @@ def ensure_develop_branch(
     local = _ensure_local_repo(project, owner, repo, remote)
     if _remote_has_branch(local, "develop"):
         _git(local, ["fetch", "origin", "develop"])
+        _git(local, ["checkout", "-B", "develop", "origin/develop"])
         return local
 
     _git(local, ["checkout", "-B", "develop"])

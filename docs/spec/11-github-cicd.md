@@ -18,7 +18,7 @@ task/<id>   ένας κλάδος ανά implementation ή test task
 
 Για κατηγορία `new_application` η μηχανή δημιουργεί private repo στον λογαριασμό του ιδιοκτήτη, με όνομα παραγόμενο από το slug του project. Αν το όνομα υπάρχει, προστίθεται σύντομο επίθημα.
 
-Σύνδεση υπάρχοντος repo είναι διαθέσιμη στη φάση P6, μαζί με το repository intelligence. Στο MVP το πεδίο υπάρχει στο API ως μη υλοποιημένο και επιστρέφει 409 με εξήγηση.
+Στη φάση P6 ο χρήστης συνδέει υπάρχον repo με `POST /projects/{id}/repository`. Η πλατφόρμα κάνει clone, δημιουργεί `develop` από τον default κλάδο αν λείπει, και δεν κάνει push στο `main`. Η διαγραφή του project αφήνει το συνδεδεμένο GitHub repo στη θέση του.
 
 ## 11.4 Commits και pull requests
 

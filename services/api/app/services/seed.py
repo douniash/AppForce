@@ -9,7 +9,7 @@ from app.models.tables import (
     User,
     WorkflowTemplate,
 )
-from app.services.factory_templates import NEW_MOBILE_TEMPLATE, NEW_WEB_API_TEMPLATE
+from app.services.factory_templates import EXISTING_CHANGE_TEMPLATE, NEW_MOBILE_TEMPLATE, NEW_WEB_API_TEMPLATE
 
 CODER_SUFFIX = (
     "When you change code that can be run, built, or type-checked, the platform will run "
@@ -183,7 +183,7 @@ def ensure_seed_data(db: Session) -> None:
         else:
             agent.allowed_profiles = _agent_profiles(key)
 
-    for spec in (NEW_WEB_API_TEMPLATE, NEW_MOBILE_TEMPLATE):
+    for spec in (NEW_WEB_API_TEMPLATE, NEW_MOBILE_TEMPLATE, EXISTING_CHANGE_TEMPLATE):
         template = db.get(WorkflowTemplate, spec["key"])
         if not template:
             db.add(

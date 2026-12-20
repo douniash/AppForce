@@ -67,10 +67,12 @@ def test_ci_workflow_uses_the_same_profile_commands():
     assert "npm run build" in web
     assert "pytest" in web
     assert "pip install -r requirements.txt" in web
+    assert "hashFiles(" not in web
     mobile = workflow_for_profiles({"mobile-flutter"})
     assert "flutter pub get" in mobile
     assert "flutter test" in mobile
     assert "flutter build apk --debug" in mobile
+    assert "scripts.build" in web
     assert ["npm", "test"] in profile_commands("web-next")
     assert ["pytest"] in profile_commands("rest-fastapi")
     assert ["flutter", "test"] in profile_commands("mobile-flutter")
@@ -251,6 +253,13 @@ def test_delete_removes_project_memory(client, monkeypatch):
         assert leftover == []
     finally:
         db.close()
+
+
+def test_ci_refresh_without_repository_is_unavailable(client):
+    created = _create(client)
+    refreshed = client.post(f"/projects/{created.json()['id']}/ci/refresh")
+    assert refreshed.status_code == 200
+    assert refreshed.json()["status"] == "unavailable"
 
 
 def test_notification_summary_counts_today(client):

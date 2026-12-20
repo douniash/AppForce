@@ -58,6 +58,7 @@ def delete_project(db: Session, project_id: str) -> dict:
     binding = db.get(RepositoryBinding, project_id)
     github_owner = binding.github_owner if binding else None
     github_repo = binding.github_repo if binding else None
+    connected = bool(binding and (binding.origin or "created") == "connected")
 
     _cancel_active_runs(db, project_id)
     db.flush()
@@ -66,7 +67,14 @@ def delete_project(db: Session, project_id: str) -> dict:
     stop_preview(project_id)
     stopped = _stop_project_containers(project_id)
     _remove_project_files(project_id)
-    github_deleted, github_detail = _delete_github_repo(github_owner, github_repo)
+    if connected:
+        github_deleted, github_detail = False, (
+            f"Connected GitHub repo {github_owner}/{github_repo} was left in place."
+            if github_repo
+            else None
+        )
+    else:
+        github_deleted, github_detail = _delete_github_repo(github_owner, github_repo)
     _delete_project_rows(db, project_id)
     db.add(
         AuditEvent(

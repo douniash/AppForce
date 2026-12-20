@@ -740,6 +740,10 @@ label {
   grid-column: 1 / -1;
 }
 
+.project-workspace > .repository-panel {
+  grid-column: 1 / -1;
+}
+
 .project-workspace > .factory-panel,
 .project-workspace > .cost-panel,
 .project-workspace > .studio-body,
@@ -1199,6 +1203,16 @@ button.submit-plan {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
+}
+
+.cost-type-help {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.notification-today h3 {
+  margin: 0.15rem 0 0.35rem;
 }
 
 .cost-budget-form {
@@ -1912,9 +1926,15 @@ tr.row-attention td {
   color: #fcd34d;
 }
 
-.project-status.status-completed {
+.project-status.status-completed,
+.project-status.status-active {
   background: rgba(52, 211, 153, 0.18);
   color: #86efac;
+}
+
+.project-status.status-disabled {
+  background: rgba(251, 191, 36, 0.14);
+  color: #fcd34d;
 }
 
 .project-card-progress {
@@ -1945,9 +1965,90 @@ tr.row-attention td {
   font-size: 0.78rem;
 }
 
+.agents-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.agents-toolbar {
+  grid-template-columns: minmax(180px, 1.4fr) minmax(140px, 0.7fr) minmax(160px, 0.8fr) auto;
+}
+
+.agent-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.agent-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1rem 1.05rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: rgba(15, 22, 32, 0.88);
+  min-width: 0;
+}
+
+.agent-card:hover {
+  border-color: rgba(124, 92, 255, 0.45);
+}
+
+.agent-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.agent-card-menu {
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  padding: 0.15rem 0.4rem;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.agent-card-menu:hover:not(:disabled) {
+  color: var(--text);
+  background: rgba(124, 92, 255, 0.12);
+}
+
+.agent-card-scores {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+.agent-card-details {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--border);
+}
+
+.agent-card-details div {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.agent-card-details dt {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.agent-card-details dd {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
 @media (max-width: 1100px) {
   .project-card-grid,
-  .projects-toolbar {
+  .agent-card-grid,
+  .projects-toolbar,
+  .agents-toolbar {
     grid-template-columns: 1fr;
   }
 }

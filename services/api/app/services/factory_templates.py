@@ -116,3 +116,46 @@ NEW_MOBILE_TEMPLATE = {
         ],
     },
 }
+
+EXISTING_CHANGE_NODES: list[dict] = [
+    {
+        "key": "repo_intel",
+        "agent_key": "architect",
+        "title": "Repository intelligence",
+        "depends_on": [],
+        "ownership_globs": [],
+    },
+    {
+        "key": "change_impl",
+        "agent_key": "developer",
+        "title": "Change implementation",
+        "depends_on": ["repo_intel"],
+        "ownership_globs": ["**"],
+    },
+    {
+        "key": "qa_change",
+        "agent_key": "qa",
+        "title": "Change tests",
+        "depends_on": ["change_impl"],
+        "ownership_globs": ["**"],
+    },
+    {
+        "key": "review",
+        "agent_key": "reviewer",
+        "title": "Code review",
+        "depends_on": ["qa_change"],
+        "ownership_globs": [],
+    },
+]
+
+EXISTING_CHANGE_TEMPLATE = {
+    "key": "existing_change",
+    "name": "Change an existing repository",
+    "profile_keys": [],
+    "definition": {
+        "nodes": EXISTING_CHANGE_NODES,
+        "gates": [
+            {"after": "review", "approval_type": "merge"},
+        ],
+    },
+}

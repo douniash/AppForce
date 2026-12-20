@@ -29,6 +29,8 @@ def scaffold_text(profile_key: str, relative_path: str) -> str:
 
 
 def profile_for_task(task_key: str, mobile_profile: str | None = None) -> tuple[str, dict | None]:
+    if task_key in ("change_impl", "qa_change"):
+        return "existing-change", None
     if task_key in load_profile("web-next")["task_keys"]:
         return "web-next", None
     if task_key in load_profile("mobile-flutter")["task_keys"]:

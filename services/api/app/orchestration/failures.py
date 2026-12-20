@@ -20,6 +20,8 @@ _DEFECT_OWNER = {
     "api_impl": "api_impl",
     "web_impl": "web_impl",
     "integrate_fix": "integrate_fix",
+    "qa_change": "change_impl",
+    "change_impl": "change_impl",
 }
 _IMPLEMENTATION_KEYS = frozenset(_DEFECT_OWNER.values())
 _ARCHITECT_KEYS = frozenset({"api_contract", "screen_contract"})

@@ -9,7 +9,7 @@
 | Μέθοδος και διαδρομή | Λειτουργία |
 |---|---|
 | `GET /projects` | Λίστα με πρόοδο, κόστος, ανοιχτές εγκρίσεις |
-| `POST /projects` | Δημιουργία. Απορρίπτει deferred προφίλ με 422 |
+| `POST /projects` | Δημιουργία. Απορρίπτει deferred προφίλ με 422. Για maintenance και enhancement δέχεται `existing_repo` |
 | `GET /projects/{id}` | Λεπτομέρεια |
 | `POST /projects/{id}/archive` | Αρχειοθέτηση |
 | `DELETE /projects/{id}` | Διαγραφή project μαζί με βάση, τοπικό repo, worktrees, workspace και Docker leftovers |
@@ -43,9 +43,15 @@
 | Μέθοδος και διαδρομή | Λειτουργία |
 |---|---|
 | `GET /agents` | Registry |
+| `GET /agents/scores` | Success rate, first-pass και μέσο κόστος. Δεν αλλάζει δικαιώματα |
 | `PATCH /agents/{key}` | Όρια και status. Αλλαγή instructions γίνεται `POST /agents/{key}/prompt-versions` |
 | `GET /models` | Classes, ids, αν υπάρχει κλειδί |
 | `POST /models/ping` | Δοκιμή cheap μοντέλου |
+| `POST /evals/benchmark` | Τρέχει το ίδιο eval σε δύο μοντέλα. Δεν αλλάζει το προεπιλεγμένο μοντέλο |
+| `GET /projects/{id}/repository` | Δεμένο repo και αν δημιουργήθηκε ή συνδέθηκε |
+| `POST /projects/{id}/repository` | Συνδέει υπάρχον GitHub repo. Σώμα: `repo` |
+| `GET /projects/{id}/intelligence` | Τελευταίο inventory του συνδεδεμένου repo |
+| `POST /projects/{id}/intelligence` | Ξανασκανάρει το τοπικό checkout |
 | `PUT /secrets/{name}` | Αποθήκευση κλειδιού. Το GET δεν επιστρέφει την τιμή |
 | `GET /projects/{id}/cost` | Budget, reserved, actual, είδη κόστους, ανάλυση ανά agent και model |
 | `GET /memory` | Εγγραφές μνήμης. Προαιρετικό `project_id` |
@@ -55,6 +61,7 @@
 | `DELETE /projects/{id}/preview` | Σταματά το preview |
 | `GET /projects/{id}/ci` | Τελευταίο αποτέλεσμα CI |
 | `POST /projects/{id}/ci` | Καταγράφει αποτέλεσμα CI. Αποτυχία ανοίγει defect |
+| `POST /projects/{id}/ci/refresh` | Ανοίγει PR προς `develop` με το workflow αν λείπει και διαβάζει το τελευταίο GitHub Actions |
 | `GET /projects/{id}/security-scan` | Τελευταίο scan εξαρτήσεων |
 | `POST /projects/{id}/security-scan` | Τρέχει scan. Κρίσιμο εύρημα μπλοκάρει merge |
 | `GET /notifications` | In-app |

@@ -22,6 +22,20 @@ class ProjectCreate(BaseModel):
     mobile_target: Literal["android"] | None = None
     budget_eur: float = Field(default=50.0, gt=0, le=10000)
     autonomy: ProjectAutonomy = "semi_autonomous"
+    existing_repo: str | None = Field(default=None, max_length=300)
+
+
+class RepositoryConnect(BaseModel):
+    repo: str = Field(min_length=1, max_length=300)
+
+
+class RepositoryOut(BaseModel):
+    connected: bool
+    origin: str | None = None
+    github_owner: str | None = None
+    github_repo: str | None = None
+    remote_url: str | None = None
+    develop_branch: str | None = None
 
 
 class ProjectProfileOut(BaseModel):

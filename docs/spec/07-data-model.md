@@ -87,7 +87,7 @@ erDiagram
 
 ### workflow_templates
 
-`key`, `name`, `profile_keys` (πίνακας κειμένου), `definition` (json με στάδια και εξαρτήσεις). Σπόροι: `new_web_api`, `new_mobile`.
+`key`, `name`, `profile_keys` (πίνακας κειμένου), `definition` (json με στάδια και εξαρτήσεις). Σπόροι: `new_web_api`, `new_mobile`, `existing_change`.
 
 ### workflow_runs
 
@@ -129,7 +129,7 @@ erDiagram
 
 ### repository_bindings
 
-`project_id`, `github_owner`, `github_repo`, `default_branch`, `develop_branch`, `remote_url`.
+`project_id`, `github_owner`, `github_repo`, `default_branch`, `develop_branch`, `remote_url`, `origin` (`created` ή `connected`).
 
 ### secret_refs
 

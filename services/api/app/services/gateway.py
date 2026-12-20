@@ -79,12 +79,13 @@ async def complete_anthropic(
     max_tokens: int = 4096,
     timeout_seconds: float = 180.0,
     usage_out: dict | None = None,
+    model: str | None = None,
 ) -> str:
     api_key = get_secret("anthropic_api_key")
     if not api_key:
         raise GatewayError("missing_api_key", "Anthropic API key is not configured", 503)
 
-    model = resolve_model(model_class)
+    model = model or resolve_model(model_class)
     payload = {
         "model": model,
         "max_tokens": max_tokens,

@@ -32,17 +32,25 @@ type Inbox = {
   }[];
 };
 
+type DailySummary = {
+  date: string;
+  count: number;
+  unread: number;
+};
+
 export default async function DashboardPage() {
   let projects: Project[] = [];
   let status: PlatformStatus | null = null;
   let inbox: Inbox | null = null;
+  let summary: DailySummary | null = null;
   let error: string | null = null;
 
   try {
-    [projects, status, inbox] = await Promise.all([
+    [projects, status, inbox, summary] = await Promise.all([
       apiGet<Project[]>("/projects"),
       apiGet<PlatformStatus>("/platform/status"),
       apiGet<Inbox>("/platform/inbox"),
+      apiGet<DailySummary>("/notifications/summary"),
     ]);
   } catch (e) {
     error = e instanceof Error ? e.message : "API unavailable";
@@ -62,6 +70,16 @@ export default async function DashboardPage() {
       <h2>Development Control Room</h2>
       {error && (
         <p className="error">Cannot reach API: {error}. Start run-api.bat (port 8001).</p>
+      )}
+      {summary && (
+        <section className="card notification-today">
+          <p className="studio-eyebrow">Daily summary</p>
+          <h3>Today</h3>
+          <p>
+            {summary.count} notices, {summary.unread} unread on {summary.date}.{" "}
+            <Link href="/notifications">Open notifications</Link>
+          </p>
+        </section>
       )}
 
       {inbox && hasAlerts && (

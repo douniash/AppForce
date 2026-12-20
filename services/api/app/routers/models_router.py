@@ -9,6 +9,7 @@ from app.schemas.common import error_dict
 from app.schemas.models import ModelClassOut, ModelsOut, PingOut, PlatformStatusOut, SecretPut
 from app.services import gateway
 from app.services.platform import docker_reachable, github_cli_configured
+from app.services.benchmark import run_benchmark
 from app.services.secrets import has_secret, set_secret
 
 router = APIRouter(tags=["models"])
@@ -39,6 +40,24 @@ def get_models() -> ModelsOut:
         anthropic_api_key_set=has_secret("anthropic_api_key"),
         openai_api_key_set=has_secret("openai_api_key"),
     )
+
+
+@router.post("/evals/benchmark")
+def benchmark_models(body: dict | None = None, db: Session = Depends(get_db)) -> dict:
+    models = None
+    if isinstance(body, dict):
+        raw = body.get("models")
+        if isinstance(raw, list):
+            models = [str(item) for item in raw]
+    try:
+        return run_benchmark(db, models)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=error_dict("invalid_models", str(exc))) from exc
+    except gateway.GatewayError as exc:
+        raise HTTPException(
+            status_code=exc.status_code or 503,
+            detail=error_dict(exc.code, exc.message),
+        ) from exc
 
 
 @router.post("/models/ping", response_model=PingOut)

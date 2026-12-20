@@ -307,6 +307,53 @@ def mobile_tfm(target: str | None) -> str:
     return targets[key]
 
 
+def existing_test_targets(
+    root: Path,
+    *,
+    mobile_target: str | None = None,
+    mobile_profile: str | None = None,
+) -> list[tuple[str, str, list[list[str]]]]:
+    """Return sandbox test targets already present in an existing repository. Does not scaffold."""
+    targets: list[tuple[str, str, list[list[str]]]] = []
+    api_root = root / "apps" / "api"
+    if (api_root / "requirements.txt").is_file() or (api_root / "main.py").is_file():
+        profile = load_profile("rest-fastapi")
+        spec = profile["tasks"]["api"]
+        targets.append((profile["image"], spec["workdir"], [list(command) for command in spec["commands"]]))
+    elif (root / "db" / "schema.sql").is_file():
+        profile = load_profile("rest-fastapi")
+        spec = profile["tasks"]["database"]
+        targets.append((profile["image"], spec["workdir"], [list(command) for command in spec["commands"]]))
+
+    web_package = root / "apps" / "web" / "package.json"
+    if web_package.is_file():
+        profile = load_profile("web-next")
+        text = web_package.read_text(encoding="utf-8")
+        commands: list[list[str]] = []
+        rules = profile["commands"]
+        if '"dependencies"' in text or (root / "apps" / "web" / "package-lock.json").is_file():
+            commands.append(list(rules["install_if_dependencies_or_lock"]))
+        commands.append(list(rules["test"]))
+        if '"build"' in text:
+            commands.append(list(rules["build_if_script"]))
+        targets.append((profile["image"], profile["workdir"], commands))
+
+    mobile_root = root / "apps" / "mobile"
+    if (mobile_root / "pubspec.yaml").is_file():
+        profile_key = detect_mobile_profile(root, mobile_profile or "mobile-flutter")
+        if profile_key == "mobile-flutter":
+            profile = load_profile("mobile-flutter")
+            commands = [list(command) for command in profile["commands"].values()]
+            targets.append((ensure_mobile_image("mobile-flutter"), profile["workdir"], commands))
+    elif mobile_root.is_dir() and any(mobile_root.rglob("*.csproj")):
+        profile = load_profile("mobile-maui")
+        targets.append((profile["image"], profile.get("workdir") or "/workspace/apps/mobile", [["dotnet", "test"]]))
+
+    if not targets and ((root / "tests").is_dir() or any(root.glob("test_*.py"))):
+        targets.append(("python:3.12-slim", "/workspace", [["pytest"]]))
+    return targets
+
+
 def prepare_workspace(
     project_id: str,
     task_key: str,
@@ -318,6 +365,12 @@ def prepare_workspace(
     """Return image, container workdir, and argv list. Scaffold only files that are absent."""
     root = root or workspace_dir(project_id)
     profile_key, task_spec = profile_for_task(task_key, mobile_profile)
+    if profile_key == "existing-change":
+        targets = existing_test_targets(root, mobile_target=mobile_target, mobile_profile=mobile_profile)
+        if not targets:
+            raise RuntimeError("No existing tests found in the connected repository")
+        image, workdir, commands = targets[0]
+        return image, workdir, commands
     if task_key in ("mobile_impl", "qa_mobile"):
         profile_key = detect_mobile_profile(root, mobile_profile or profile_key)
     profile = load_profile(profile_key)

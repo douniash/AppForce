@@ -49,9 +49,13 @@ export default function NotificationsPage() {
       <h2>Notifications</h2>
       <p className="muted">In-app notices for approvals, failed tasks, and budget limits.</p>
       {summary && (
-        <p className="muted">
-          Today ({summary.date}): {summary.count} notices, {summary.unread} unread.
-        </p>
+        <section className="card notification-today">
+          <p className="studio-eyebrow">Daily summary</p>
+          <h3>Today</h3>
+          <p>
+            {summary.count} notices, {summary.unread} unread on {summary.date}.
+          </p>
+        </section>
       )}
       {error && <p className="error">{error}</p>}
       {rows.length === 0 && !error && <p className="muted">No notifications yet.</p>}

@@ -32,6 +32,8 @@ _BASE_TASK = {
     "screen_contract": "api_contract",
     "mobile_impl": "screen_contract",
     "qa_mobile": "mobile_impl",
+    "change_impl": "repo_intel",
+    "qa_change": "change_impl",
 }
 
 _GIT_ID = [
@@ -132,6 +134,13 @@ def ensure_project_repo(db: Session, project: Project) -> Path:
         )
         db.add(binding)
         db.commit()
+    local = REPOS_ROOT / project.id
+    connected = (binding.origin or "created") == "connected"
+    if local.exists() and not (local / ".git").is_dir():
+        shutil.rmtree(local)
+    if connected and not (local / ".git").is_dir():
+        local.parent.mkdir(parents=True, exist_ok=True)
+        _git_clone(binding.remote_url, local)
     try:
         ensure_develop_branch(
             project,
@@ -141,13 +150,10 @@ def ensure_project_repo(db: Session, project: Project) -> Path:
         )
     except PublishError as exc:
         raise WorktreeError(str(exc)) from exc
-    local = REPOS_ROOT / project.id
-    if local.exists() and not (local / ".git").is_dir():
-        shutil.rmtree(local)
     if not (local / ".git").is_dir():
         local.parent.mkdir(parents=True, exist_ok=True)
         _git_clone(binding.remote_url, local)
-    else:
+    elif not connected:
         _ensure_local_repo(project, binding.github_owner, binding.github_repo, binding.remote_url)
     _git(local, ["fetch", "origin", "develop"])
     return local

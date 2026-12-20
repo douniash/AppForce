@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { apiGet } from "@/lib/api";
 import { CostPanel } from "./cost-panel";
 import { FactoryRun } from "./factory-run";
+import { RepositoryPanel } from "./repository-panel";
 import { RequirementsStudio } from "./requirements-studio";
 
 type Project = { id: string; status: string };
@@ -22,6 +23,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   return (
     <div className="project-workspace">
       <RequirementsStudio projectId={projectId}>
+        <RepositoryPanel projectId={projectId} />
         {showFactory && (
           <FactoryRun projectId={projectId} onProjectStatus={(s) => setStatus(s)} />
         )}

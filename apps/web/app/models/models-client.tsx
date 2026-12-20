@@ -8,6 +8,9 @@ export function ModelsClient({ anthropicSet }: { anthropicSet: boolean }) {
   const [ping, setPing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [leftModel, setLeftModel] = useState("claude-sonnet-5-5");
+  const [rightModel, setRightModel] = useState("claude-haiku-5-5");
+  const [benchmark, setBenchmark] = useState<string | null>(null);
 
   async function saveKey(e: React.FormEvent) {
     e.preventDefault();
@@ -32,6 +35,24 @@ export function ModelsClient({ anthropicSet }: { anthropicSet: boolean }) {
       setPing(`${result.model}: ${result.reply}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ping failed");
+    }
+  }
+
+  async function runBenchmark() {
+    setError(null);
+    setBenchmark(null);
+    try {
+      const result = await apiPost<{
+        status: string;
+        cost_eur: number;
+        models: { model: string; passed: boolean; cost_eur: number }[];
+      }>("/evals/benchmark", { models: [leftModel, rightModel] });
+      const lines = result.models
+        .map((row) => `${row.model}: ${row.passed ? "passed" : "failed"} · €${row.cost_eur.toFixed(4)}`)
+        .join(" · ");
+      setBenchmark(`${result.status}. ${lines}. Default model unchanged.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Benchmark failed");
     }
   }
 
@@ -62,6 +83,22 @@ export function ModelsClient({ anthropicSet }: { anthropicSet: boolean }) {
         </button>
       </p>
       {ping && <p className="ok">{ping}</p>}
+      <h3>Two-model benchmark</h3>
+      <p className="muted">Runs the same small eval on two models. It does not change the default model.</p>
+      <div className="field">
+        <label htmlFor="bench-left">First model</label>
+        <input id="bench-left" value={leftModel} onChange={(e) => setLeftModel(e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="bench-right">Second model</label>
+        <input id="bench-right" value={rightModel} onChange={(e) => setRightModel(e.target.value)} />
+      </div>
+      <p>
+        <button type="button" className="secondary" onClick={() => void runBenchmark()}>
+          Run benchmark
+        </button>
+      </p>
+      {benchmark && <p className="ok">{benchmark}</p>}
       {error && <p className="error">{error}</p>}
     </div>
   );

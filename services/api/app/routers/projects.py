@@ -9,7 +9,15 @@ from app.orchestration.common import run_progress
 from app.schemas.common import error_dict
 from app.schemas.cost import ProjectCostOut, UsageRecordOut
 from app.schemas.memory import CiReport, PreviewOut, ScanOut
-from app.schemas.projects import BudgetPatch, ProjectCreate, ProjectDeleteOut, ProjectOut, ProjectProfileOut
+from app.schemas.projects import (
+    BudgetPatch,
+    ProjectCreate,
+    ProjectDeleteOut,
+    ProjectOut,
+    ProjectProfileOut,
+    RepositoryConnect,
+    RepositoryOut,
+)
 from app.services.cost import (
     cost_breakdown,
     project_budget_snapshot,
@@ -18,11 +26,19 @@ from app.services.cost import (
 )
 from app.services.inbox import involvement_counts_for_projects, open_approval_counts
 from app.services.delete_project import DeleteProjectError, delete_project
-from app.services.ci import latest_ci, record_ci_status
+from app.services.ci import latest_ci, record_ci_status, refresh_project_ci
 from app.services.migrate_mobile import MigrateMobileError, migrate_maui_to_flutter
 from app.services.preview import preview_status, start_web_preview, stop_preview
+from app.services.connect_repo import (
+    EXISTING_CATEGORIES,
+    ConnectRepoError,
+    connect_existing_repo,
+    repository_status,
+)
+from app.services.intelligence import latest_intelligence, store_intelligence
 from app.services.sandbox import workspace_dir
 from app.services.security_scan import latest_scan, run_dependency_scan, store_scan
+from app.services.worktree import REPOS_ROOT
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -154,6 +170,16 @@ def create_project(body: ProjectCreate, db: Session = Depends(get_db)) -> Projec
             status_code=422,
             detail=error_dict("mobile_target_required", "Choose android for mobile-flutter"),
         )
+    if body.category in EXISTING_CATEGORIES and not (body.existing_repo or "").strip():
+        raise HTTPException(
+            status_code=422,
+            detail=error_dict("existing_repo_required", "Connect an existing GitHub repository for this category"),
+        )
+    if body.category == "new_application" and body.existing_repo:
+        raise HTTPException(
+            status_code=422,
+            detail=error_dict("existing_repo_not_allowed", "New applications create their own repository"),
+        )
 
     project = Project(
         owner_id=owner.id,
@@ -183,6 +209,12 @@ def create_project(body: ProjectCreate, db: Session = Depends(get_db)) -> Projec
     )
     db.commit()
     db.refresh(project)
+    if body.existing_repo:
+        try:
+            connect_existing_repo(db, project, body.existing_repo)
+        except ConnectRepoError as exc:
+            status = 503 if exc.code == "github_unavailable" else 404 if exc.code == "repo_not_found" else 422
+            raise HTTPException(status_code=status, detail=error_dict(exc.code, exc.message)) from exc
     project = db.scalar(
         select(Project).options(selectinload(Project.profiles)).where(Project.id == project.id)
     )
@@ -309,6 +341,12 @@ def report_ci(project_id: str, body: CiReport, db: Session = Depends(get_db)) ->
     return latest_ci(db, project_id) or {"status": body.status, "detail": body.detail}
 
 
+@router.post("/{project_id}/ci/refresh")
+def refresh_ci(project_id: str, db: Session = Depends(get_db)) -> dict:
+    project = _require_project(db, project_id)
+    return refresh_project_ci(db, project)
+
+
 @router.get("/{project_id}/security-scan")
 def get_scan(project_id: str, db: Session = Depends(get_db)) -> dict:
     _require_project(db, project_id)
@@ -423,3 +461,56 @@ def patch_budget(
         cost_actual_eur=costs["cost_actual_eur"],
         **_latest_run_stats(db, [project.id]).get(project.id, {}),
     )
+
+
+def _require_project(db: Session, project_id: str) -> Project:
+    project = db.get(Project, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail=error_dict("not_found", "Project not found"))
+    return project
+
+
+@router.get("/{project_id}/repository", response_model=RepositoryOut)
+def get_project_repository(project_id: str, db: Session = Depends(get_db)) -> RepositoryOut:
+    _require_project(db, project_id)
+    return RepositoryOut(**repository_status(db, project_id))
+
+
+@router.post("/{project_id}/repository", response_model=RepositoryOut)
+def connect_project_repository(
+    project_id: str, body: RepositoryConnect, db: Session = Depends(get_db)
+) -> RepositoryOut:
+    project = _require_project(db, project_id)
+    try:
+        connect_existing_repo(db, project, body.repo)
+    except ConnectRepoError as exc:
+        status = 503 if exc.code == "github_unavailable" else 404 if exc.code == "repo_not_found" else 422
+        raise HTTPException(status_code=status, detail=error_dict(exc.code, exc.message)) from exc
+    return RepositoryOut(**repository_status(db, project_id))
+
+
+@router.get("/{project_id}/intelligence")
+def get_project_intelligence(project_id: str, db: Session = Depends(get_db)) -> dict:
+    _require_project(db, project_id)
+    report = latest_intelligence(db, project_id)
+    return {"project_id": project_id, "report": report}
+
+
+@router.post("/{project_id}/intelligence")
+def scan_project_intelligence(project_id: str, db: Session = Depends(get_db)) -> dict:
+    project = _require_project(db, project_id)
+    status = repository_status(db, project_id)
+    if not status["connected"]:
+        raise HTTPException(
+            status_code=409,
+            detail=error_dict("missing_repository", "Connect a repository before scanning it"),
+        )
+    root = REPOS_ROOT / project.id
+    if not root.is_dir():
+        raise HTTPException(
+            status_code=409,
+            detail=error_dict("missing_checkout", "The local repository checkout is missing"),
+        )
+    report = store_intelligence(db, project, root)
+    db.commit()
+    return {"project_id": project_id, "report": report}

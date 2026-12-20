@@ -44,6 +44,8 @@ export function ProjectList() {
   const [web, setWeb] = useState(true);
   const [apiProfile, setApiProfile] = useState(true);
   const [mobile, setMobile] = useState(false);
+  const [category, setCategory] = useState("new_application");
+  const [existingRepo, setExistingRepo] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -113,18 +115,25 @@ export function ProjectList() {
       setError("Select at least one profile");
       return;
     }
+    if (category !== "new_application" && !existingRepo.trim()) {
+      setError("Enter the existing GitHub repository");
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
       await apiPost("/projects", {
         name,
-        category: "new_application",
+        category,
         profiles,
         mobile_target: mobile ? "android" : null,
         budget_eur: 50,
         autonomy: "semi_autonomous",
+        existing_repo: category === "new_application" ? null : existingRepo.trim(),
       });
       setName("");
+      setExistingRepo("");
+      setCategory("new_application");
       setCreating(false);
       await load();
     } catch (err) {
@@ -160,6 +169,29 @@ export function ProjectList() {
                 placeholder="Class booking"
               />
             </div>
+            <div className="field">
+              <label htmlFor="category">Category</label>
+              <select id="category" value={category} onChange={(e) => setCategory(e.target.value)}>
+                <option value="new_application">New application</option>
+                <option value="maintenance">Maintenance</option>
+                <option value="enhancement">Enhancement</option>
+                <option value="migration">Migration</option>
+                <option value="assessment">Assessment</option>
+                <option value="security_optimization">Security optimization</option>
+              </select>
+            </div>
+            {category !== "new_application" && (
+              <div className="field">
+                <label htmlFor="existing-repo">Existing repository</label>
+                <input
+                  id="existing-repo"
+                  value={existingRepo}
+                  onChange={(e) => setExistingRepo(e.target.value)}
+                  required
+                  placeholder="owner/name"
+                />
+              </div>
+            )}
             <div className="field">
               <label>
                 <input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} />{" "}
