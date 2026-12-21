@@ -116,7 +116,7 @@ export default async function DashboardPage() {
           <div className="label">Active projects</div>
           <div className="value">{active}</div>
         </div>
-        <div className="card stat">
+        <div className={`card stat${runningAgents > 0 ? " is-running" : ""}`}>
           <div className="label">Running agents</div>
           <div className="value">{runningAgents}</div>
         </div>
@@ -186,7 +186,9 @@ export default async function DashboardPage() {
                         <span className="muted">Build</span>
                       )}
                     </td>
-                    <td>{p.status}</td>
+                    <td>
+                      <span className={p.status === "running" ? "is-running" : undefined}>{p.status}</span>
+                    </td>
                     <td>
                       {flags.length === 0 ? (
                         <span className="muted">—</span>

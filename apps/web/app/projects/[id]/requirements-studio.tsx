@@ -58,9 +58,11 @@ const FORM_ID = "studio-involvement-form";
 export function RequirementsStudio({
   projectId,
   children,
+  embedded = false,
 }: {
   projectId: string;
   children?: ReactNode;
+  embedded?: boolean;
 }) {
   const [project, setProject] = useState<Project | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -283,15 +285,17 @@ export function RequirementsStudio({
         <div className="studio-hero-glow" aria-hidden />
         <div className="studio-topbar card glass">
           <div className="studio-topbar-row">
-            <Link href="/projects" className="studio-back">
-              ← Projects
-            </Link>
+            {!embedded && (
+              <Link href="/projects" className="studio-back">
+                ← Projects
+              </Link>
+            )}
             <div className="studio-title-block">
               <p className="studio-eyebrow">Requirements Studio</p>
-              <h2 className="studio-title">{project.name}</h2>
+              {!embedded && <h2 className="studio-title">{project.name}</h2>}
             </div>
             <div className="studio-meta">
-              <span className="chip">{session.project_status}</span>
+              <span className={`chip${session.project_status === "running" ? " is-running" : ""}`}>{session.project_status}</span>
               {project.category === "maintenance" && (
                 <span className="chip chip-maintenance">Maintenance</span>
               )}

@@ -26,13 +26,13 @@ const HELP: Record<string, PageHelpContent> = {
   },
   "/projects/detail": {
     title: "Project",
-    purpose: "This page is the workspace for one application: requirements, repository, factory run, and cost.",
+    purpose: "This page is the one workspace for an application. It shows status, the current step, whether an agent is running, and the open work.",
     actions: [
-      "Answer requirement questions and approve the plan.",
-      "Connect or scan a repository when the project uses existing code.",
-      "Start, pause, or resume the build after the plan is approved.",
-      "Watch budget, reserved cost, and actual AI spend.",
-      "See whether this project is in maintenance, or switch it there.",
+      "Read the status, current step, and running agent at the top.",
+      "Open Requirements to answer the Analyst and approve the plan.",
+      "Open Build after the plan is approved.",
+      "Open Maintenance on the same project for tickets, the live site, and source control.",
+      "Connect or scan a repository, and watch cost, from the project tabs.",
     ],
   },
   "/maintenance": {
@@ -50,12 +50,12 @@ const HELP: Record<string, PageHelpContent> = {
     actions: [
       "Choose local git or a private GitHub repo after a ZIP upload.",
       "Confirm the profiles AppForge can work with.",
-      "Open a ticket from the list. The plan, approval, and source control open in a popup.",
-      "Talk to the ticket agent when the ticket needs a decision.",
+      "Open a ticket from the list. The ticket editor replaces the new ticket form and shows the ticket steps.",
+      "Talk to the ticket agent when the ticket needs a decision. The conversation opens on the right of the ticket editor, in its own panel. Maximize opens it in a large popup.",
       "After approval, the ticket agent applies the change on the ticket branch.",
       "Mark a finished ticket complete.",
-      "Open the live site on this computer, from develop or a ticket branch.",
-      "A pulsing green light means the live site is running. A red light means it is down.",
+      "The live site link appears next to the project name only when the site is ready to open in a browser.",
+      "The new ticket form is open until a ticket is selected. Tickets stay on the left and open when a ticket is still open.",
     ],
   },
   "/approvals": {
@@ -187,7 +187,7 @@ export function helpFor(pathname: string): PageHelpContent {
   return HELP[pathname] ?? {
     title: "AppForge AI",
     purpose: "This workspace plans, builds, and reviews applications with agents.",
-    actions: ["Use the menu to open a page.", "Use Help to read what the current page is for."],
+    actions: ["Use the menu to open a page.", "Use ? to read what the current page is for."],
   };
 }
 

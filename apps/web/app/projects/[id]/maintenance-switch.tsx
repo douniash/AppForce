@@ -1,12 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { apiGet, apiPost } from "@/lib/api";
 
 type Project = { category: string };
 
-export function MaintenanceSwitch({ projectId }: { projectId: string }) {
+export function MaintenanceSwitch({ projectId, onChanged }: { projectId: string; onChanged?: () => void }) {
   const [category, setCategory] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -23,6 +22,7 @@ export function MaintenanceSwitch({ projectId }: { projectId: string }) {
     try {
       await apiPost(`/projects/${projectId}/maintenance`, {});
       setCategory("maintenance");
+      onChanged?.();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not switch to maintenance");
     } finally {
@@ -40,8 +40,7 @@ export function MaintenanceSwitch({ projectId }: { projectId: string }) {
           <p>
             <span className="project-maintenance">Maintenance</span>
           </p>
-          <p className="muted">This project is in maintenance. Open tickets and source control from the maintenance page.</p>
-          <Link href={`/maintenance/${projectId}`}>Open maintenance</Link>
+          <p className="muted">This project is in maintenance. Tickets and source control are on this project.</p>
         </>
       ) : (
         <>

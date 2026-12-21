@@ -33,7 +33,7 @@ export default function MaintenancePage() {
     setError(null);
     try {
       const project = await apiPost<{ id: string }>("/maintenance/github", { name: githubName, repo });
-      window.location.assign(`/maintenance/${project.id}`);
+      window.location.assign(`/projects/${project.id}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not connect repository");
     } finally {
@@ -54,7 +54,7 @@ export default function MaintenancePage() {
         file,
         "application/zip",
       );
-      window.location.assign(`/maintenance/${project.id}`);
+      window.location.assign(`/projects/${project.id}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not upload ZIP");
     } finally {
@@ -87,7 +87,7 @@ export default function MaintenancePage() {
             {board.projects.length === 0 && <p className="muted">No maintenance projects yet. Add one from GitHub or a ZIP.</p>}
             <div className="maint-project-grid">
               {board.projects.map((project) => (
-                <Link key={project.id} href={`/maintenance/${project.id}`} className="maint-project-card">
+                <Link key={project.id} href={`/projects/${project.id}`} className="maint-project-card">
                   <strong>{project.name}</strong>
                   <span className="muted">{project.profiles.join(", ") || "Profiles not confirmed"}</span>
                   {!project.profiles_confirmed && <span className="pill pill-warn">Confirm profiles</span>}
@@ -136,7 +136,7 @@ export default function MaintenancePage() {
 
 function TicketColumn({ title, rows }: { title: string; rows: Ticket[] }) {
   return (
-    <section className="card">
+    <section className={`card${title === "Running" && rows.length > 0 ? " is-running" : ""}`}>
       <h3>
         {title} <span className="muted">{rows.length}</span>
       </h3>
@@ -144,7 +144,7 @@ function TicketColumn({ title, rows }: { title: string; rows: Ticket[] }) {
       <ul className="maint-plain-list">
         {rows.map((row) => (
           <li key={row.id}>
-            <Link href={`/maintenance/${row.project_id}`}>{row.title}</Link>
+            <Link href={`/projects/${row.project_id}`}>{row.title}</Link>
             <span className="chip chip-soft">{row.kind}</span>
           </li>
         ))}

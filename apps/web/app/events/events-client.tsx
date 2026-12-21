@@ -245,7 +245,7 @@ export function EventsClient() {
             <article key={run.run_id} className="events-run">
               <div className="events-row-main">
                 <Link href={`/projects/${run.project_id}`}>{run.project_name}</Link>
-                <span className={`pill ${run.status === "failed" ? "bad" : run.status === "succeeded" ? "ok" : ""}`}>
+                <span className={`pill ${run.status === "failed" ? "bad" : run.status === "succeeded" ? "ok" : ""}${run.status === "running" ? " is-running" : ""}`}>
                   {run.status}
                 </span>
                 <span className="chip chip-soft">{run.template_key}</span>
@@ -255,7 +255,7 @@ export function EventsClient() {
                   <li key={task.id} className={`events-task status-${task.status}`}>
                     <span className="events-task-key">{task.key}</span>
                     <span className="chip chip-soft">{task.agent_key}</span>
-                    <span className="pill">{task.status}</span>
+                    <span className={`pill${task.status === "running" ? " is-running" : ""}`}>{task.status}</span>
                     {task.can_rerun && (
                       <button
                         type="button"

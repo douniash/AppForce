@@ -22,6 +22,10 @@ function NavEntry({ item, pathname }: { item: NavItem; pathname: string }) {
   );
 }
 
+function groupIsActive(items: NavItem[], pathname: string) {
+  return items.some((item) => item.href && isActivePath(pathname, item.href));
+}
+
 export function Sidebar() {
   const pathname = usePathname();
   return (
@@ -32,12 +36,12 @@ export function Sidebar() {
       </Link>
       <div className="workspace-chip">Personal workspace</div>
       <Link href="/projects" className="new-project-btn">
-        + New project
+        New project
       </Link>
       <nav aria-label="Primary">
         {NAV_GROUPS.map((group) => (
-          <div key={group.label} className="nav-group">
-            <p className="nav-group-label">{group.label}</p>
+          <details key={group.label} className="nav-group" open={groupIsActive(group.items, pathname) || group.label === "Workspace"}>
+            <summary className="nav-group-label">{group.label}</summary>
             <ul>
               {group.items.map((item) => (
                 <li key={item.id}>
@@ -45,14 +49,15 @@ export function Sidebar() {
                 </li>
               ))}
             </ul>
-          </div>
+          </details>
         ))}
       </nav>
-      <div className="sidebar-footer">
+      <details className="nav-group sidebar-footer" open>
+        <summary className="nav-group-label">Administration</summary>
         {NAV_FOOTER.map((item) => (
           <NavEntry key={item.id} item={item} pathname={pathname} />
         ))}
-      </div>
+      </details>
     </aside>
   );
 }

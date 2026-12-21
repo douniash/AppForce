@@ -7,12 +7,14 @@ export function Dialog({
   open,
   onClose,
   wide = false,
+  large = false,
   children,
 }: {
   title: string;
   open: boolean;
   onClose: () => void;
   wide?: boolean;
+  large?: boolean;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -33,7 +35,7 @@ export function Dialog({
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <div
-        className={wide ? "dialog dialog-wide" : "dialog"}
+        className={large ? "dialog dialog-large" : wide ? "dialog dialog-wide" : "dialog"}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

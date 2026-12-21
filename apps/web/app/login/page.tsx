@@ -25,7 +25,7 @@ export default function LoginPage() {
   const [needsCode, setNeedsCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(true);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   useEffect(() => {
     void apiGet<AuthStatus>("/auth/status")
@@ -82,8 +82,8 @@ export default function LoginPage() {
     <div className="auth-screen">
       <div className="auth-help-wrap">
         <div className="auth-help-bar">
-          <button type="button" className="topbar-help" aria-expanded={helpOpen} onClick={() => setHelpOpen((open) => !open)}>
-            Help
+          <button type="button" className="topbar-help" aria-label="Help" aria-expanded={helpOpen} onClick={() => setHelpOpen((open) => !open)}>
+            ?
           </button>
         </div>
         {helpOpen ? (

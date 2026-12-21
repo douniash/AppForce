@@ -9,6 +9,9 @@ const apiOrigin = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8001";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  sassOptions: {
+    includePaths: [path.join(__dirname, "node_modules")],
+  },
   async rewrites() {
     return [{ source: "/api-proxy/:path*", destination: `${apiOrigin}/:path*` }];
   },

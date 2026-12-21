@@ -387,7 +387,7 @@ export function ProjectList() {
                     )}
                   </td>
                   <td>
-                    <span className="pill">{project.status}</span>
+                    <span className={`pill${project.status === "running" ? " is-running" : ""}`}>{project.status}</span>
                   </td>
                   <td>{Math.round(project.progress_percent ?? 0)}%</td>
                   <td>€{project.budget_eur.toFixed(2)}</td>

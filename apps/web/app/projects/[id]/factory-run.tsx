@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { apiDelete, apiGet, apiPost } from "@/lib/api";
 import { formatCostDual } from "@/lib/format-cost";
+import { FlowSteps } from "@/components/FlowSteps";
 import { projectActivity } from "@/lib/project-activity.mjs";
+import { factorySteps } from "@/lib/project-steps.mjs";
 
 type Task = {
   id: string;
@@ -460,7 +462,7 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
             </div>
           </div>
           <div className="factory-run-meta">
-            <span className="chip">{active.status}</span>
+            <span className={`chip${active.status === "running" ? " is-running" : ""}`}>{active.status}</span>
             <span className="chip chip-soft">{active.template_key}</span>
             <span className="chip chip-soft">{active.progress_percent}%</span>
             <span className="chip chip-soft">
@@ -476,6 +478,7 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
               budget on the Cost panel first.
             </p>
           )}
+          <FlowSteps label="Build steps" steps={factorySteps(active)} />
           <ol className="factory-timeline">
             {active.tasks.map((task) => (
               <li
@@ -493,7 +496,7 @@ export function FactoryRun({ projectId, onProjectStatus }: Props) {
                 >
                   <strong>{task.title}</strong>
                   <span className="chip chip-soft">{task.agent_key}</span>
-                  <span className="pill">{task.status}</span>
+                  <span className={`pill${task.status === "running" ? " is-running" : ""}`}>{task.status}</span>
                 </button>
                 {task.last_error && <p className="error factory-task-error">{task.last_error}</p>}
               </li>

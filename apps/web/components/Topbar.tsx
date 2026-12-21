@@ -6,6 +6,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { apiGet, apiPost } from "@/lib/api";
 import { breadcrumbFor } from "@/lib/nav";
 import { useHelp } from "./HelpProvider";
+import { useThemeToggle } from "./ThemeProvider";
 
 type Notification = { read_at: string | null };
 type AuthStatus = { email: string | null; display_name: string | null };
@@ -18,6 +19,7 @@ export function Topbar() {
   const [account, setAccount] = useState<string>("");
   const crumbs = breadcrumbFor(pathname);
   const help = useHelp();
+  const theme = useThemeToggle();
 
   useEffect(() => {
     void apiGet<Notification[]>("/notifications")
@@ -63,9 +65,13 @@ export function Topbar() {
           Notifications
           {unread > 0 ? <span className="nav-badge">{unread}</span> : null}
         </Link>
+        <button type="button" className="btn-ghost topbar-theme" onClick={() => theme.toggle()}>
+          {theme.theme === "g10" ? "Dark theme" : "Light theme"}
+        </button>
         <button
           type="button"
           className="topbar-help"
+          aria-label="Help"
           aria-expanded={help.open}
           aria-controls="page-help"
           onClick={() => {
@@ -75,7 +81,7 @@ export function Topbar() {
             }
           }}
         >
-          Help
+          ?
         </button>
       </div>
       <div className="topbar-account">

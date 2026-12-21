@@ -15,17 +15,22 @@ const agentsClient = readFileSync(join(root, "app", "agents", "agents-client.tsx
 const modelsClient = readFileSync(join(root, "app", "models", "models-client.tsx"), "utf8");
 const repositoryPanel = readFileSync(join(root, "app", "projects", "[id]", "repository-panel.tsx"), "utf8");
 
-test("project workspace lays panels out in three even columns", () => {
-  assert.match(css, /\.project-workspace\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/s);
-  assert.match(css, /\.project-workspace\s*>\s*\.studio-hero\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/s);
-});
-
-test("project workspace keeps factory, cost, and requirements as the three panels", () => {
+test("project workspace keeps one project screen with status, agent, and open work", () => {
+  const overview = readFileSync(join(root, "app", "projects", "[id]", "project-overview.tsx"), "utf8");
+  assert.match(workspace, /<ProjectOverview/);
   assert.match(workspace, /<FactoryRun/);
   assert.match(workspace, /<CostPanel/);
   assert.match(workspace, /<RequirementsStudio/);
+  assert.match(workspace, /<MaintenancePanel/);
+  assert.match(overview, /Agent now/);
+  assert.match(overview, /Open work/);
+  assert.match(overview, /FlowSteps/);
+  assert.match(workspace, /project-body/);
+  assert.match(workspace, /aria-orientation="vertical"/);
+  assert.match(css, /\.project-body\s*\{[^}]*grid-template-columns:\s*200px/s);
+  assert.match(css, /\.project-tabs\s*\{[^}]*flex-direction:\s*column/s);
+  assert.match(css, /\.project-glance/);
   assert.match(studio, /className="studio-shell studio-body"/);
-  assert.match(studio, /\{children\}/);
 });
 
 test("project page shows a live activity indicator", () => {
@@ -47,7 +52,6 @@ test("existing repositories can be connected and scanned", () => {
   assert.match(workspace, /<RepositoryPanel/);
   assert.match(repositoryPanel, /Connect existing repository/);
   assert.match(repositoryPanel, /Scan repository/);
-  assert.match(css, /\.project-workspace\s*>\s*\.repository-panel/);
 });
 
 test("agents page shows scores and models page can run a benchmark", () => {
@@ -106,7 +110,12 @@ test("every page can show help and the topbar has a Help button", () => {
   const shell = readFileSync(join(root, "components", "AppShell.tsx"), "utf8");
   const help = readFileSync(join(root, "lib", "page-help.ts"), "utf8");
   const login = readFileSync(join(root, "app", "login", "page.tsx"), "utf8");
-  assert.match(topbar, /Help/);
+  const provider = readFileSync(join(root, "components", "HelpProvider.tsx"), "utf8");
+  assert.match(topbar, /aria-label="Help"/);
+  assert.match(topbar, />\s*\?\s*</);
+  assert.match(provider, /useState\(false\)/);
+  assert.match(login, /useState\(false\)/);
+  assert.match(login, /aria-label="Help"/);
   assert.match(topbar, /topbar-help/);
   assert.match(shell, /PageHelp/);
   assert.match(help, /What this page is for|purpose:/);
@@ -174,7 +183,7 @@ test("remaining P8 screens cover channels, billing, marketplace, workflows, and 
 
 test("maintenance screens cover intake, tickets, and source control", () => {
   const board = readFileSync(join(root, "app", "maintenance", "page.tsx"), "utf8");
-  const detail = readFileSync(join(root, "app", "maintenance", "[id]", "page.tsx"), "utf8");
+  const detail = readFileSync(join(root, "app", "projects", "[id]", "maintenance-panel.tsx"), "utf8");
   const dialog = readFileSync(join(root, "components", "Dialog.tsx"), "utf8");
   assert.match(board, /Upload ZIP/);
   assert.match(board, /Connect repository/);
@@ -184,15 +193,31 @@ test("maintenance screens cover intake, tickets, and source control", () => {
   assert.match(detail, /Mark complete/);
   assert.match(detail, /Source control/);
   assert.match(detail, /Keep local git/);
+  const overview = readFileSync(join(root, "app", "projects", "[id]", "project-overview.tsx"), "utf8");
   assert.match(detail, /New ticket/);
+  assert.match(detail, /maint-ticket-drawer/);
+  assert.match(detail, /<details/);
+  assert.match(detail, /setTicketsOpen\(true\)/);
+  assert.match(detail, /maint-ticket-edit/);
+  assert.match(detail, /maint-ticket-description/);
+  assert.match(css, /\.maint-ticket-description/);
+  assert.match(detail, /maint-chat-panel/);
+  assert.match(detail, /maint-edit/);
+  assert.match(detail, /is-chatting/);
+  assert.match(detail, /maint-ticket-edit[\s\S]*maint-chat-panel/);
+  assert.match(detail, /aria-label="Ticket conversation"/);
   assert.match(detail, /Talk to agent/);
+  assert.match(detail, /Maximize/);
+  assert.match(detail, /dialog-large|large/);
+  assert.match(css, /\.dialog-large/);
   assert.match(detail, /Apply with ticket agent/);
-  assert.match(detail, /Open live site/);
-  assert.match(detail, /live-light/);
-  assert.match(detail, /Live site is running/);
-  assert.match(detail, /Live site is down/);
-  assert.match(detail, /reachable/);
-  assert.match(detail, /\/maintenance\/\$\{params.id\}\/preview/);
+  assert.match(overview, /Open live site/);
+  assert.match(overview, /Live site/);
+  assert.match(overview, /live-light/);
+  assert.match(overview, /Live site is running/);
+  assert.match(overview, /reachable/);
+  assert.match(overview, /\/maintenance\/\$\{projectId\}\/preview/);
+  assert.match(detail, /Ticket steps/);
   assert.match(css, /\.live-light\.is-up/);
   assert.match(css, /\.live-light\.is-down/);
   assert.match(detail, /<Dialog/);
@@ -208,6 +233,17 @@ test("team page can add members and change roles", () => {
   assert.match(teamPage, /admin/);
 });
 
+test("running status is green and animated", () => {
+  const overview = readFileSync(join(root, "app", "projects", "[id]", "project-overview.tsx"), "utf8");
+  const maintenance = readFileSync(join(root, "app", "projects", "[id]", "maintenance-panel.tsx"), "utf8");
+  assert.match(css, /@keyframes running-pulse/);
+  assert.match(css, /\.is-running/);
+  assert.match(overview, /is-running/);
+  assert.match(maintenance, /is-running/);
+  assert.match(factoryRun, /is-running/);
+  assert.match(projectList, /status-running|is-running/);
+});
+
 test("projects show when they have been switched to maintenance", () => {
   const maintenanceSwitch = readFileSync(join(root, "app", "projects", "[id]", "maintenance-switch.tsx"), "utf8");
   const dashboard = readFileSync(join(root, "app", "page.tsx"), "utf8");
@@ -216,7 +252,7 @@ test("projects show when they have been switched to maintenance", () => {
   assert.match(studio, /project.category === "maintenance"/);
   assert.match(studio, /chip-maintenance/);
   assert.match(maintenanceSwitch, /This project is in maintenance/);
-  assert.match(maintenanceSwitch, /\/maintenance\/\$\{projectId\}/);
+  assert.match(maintenanceSwitch, /Tickets and source control are on this project/);
   assert.match(dashboard, /p.category === "maintenance"/);
   assert.match(css, /\.project-maintenance/);
 });

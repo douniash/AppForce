@@ -11,7 +11,7 @@ type HelpContextValue = {
 const HelpContext = createContext<HelpContextValue | null>(null);
 
 export function HelpProvider({ children }: { children: React.ReactNode }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const value = useMemo(
     () => ({
       open,
