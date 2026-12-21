@@ -25,7 +25,11 @@ export async function apiPostAnalystStream(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    credentials: "include",
   });
+  if (res.status === 401 && typeof window !== "undefined" && window.location.pathname !== "/login") {
+    window.location.assign("/login");
+  }
 
   if (!res.ok) {
     const err = (await res.json().catch(() => null)) as ApiError | null;

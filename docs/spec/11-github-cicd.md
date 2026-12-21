@@ -20,6 +20,8 @@ task/<id>   ένας κλάδος ανά implementation ή test task
 
 Στη φάση P6 ο χρήστης συνδέει υπάρχον repo με `POST /projects/{id}/repository`. Η πλατφόρμα κάνει clone, δημιουργεί `develop` από τον default κλάδο αν λείπει, και δεν κάνει push στο `main`. Η διαγραφή του project αφήνει το συνδεδεμένο GitHub repo στη θέση του.
 
+Στη φάση P9 το ZIP γίνεται τοπικό git. Ο χρήστης διαλέγει αν θα μείνει τοπικά ή αν θα δημιουργηθεί νέο ιδιωτικό GitHub repo. Ticket του P9 γράφει στο branch `ticket/<id>`. Δεν ανοίγει PR και δεν κάνει merge στο `develop`. Δεν γίνεται push στο `main`.
+
 ## 11.4 Commits και pull requests
 
 Κάθε commit στο task branch:

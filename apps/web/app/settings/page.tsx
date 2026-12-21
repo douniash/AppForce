@@ -1,4 +1,7 @@
-import { apiGet } from "@/lib/api";
+import { apiGet } from "@/lib/api-server";
+import { PasswordForm } from "./password-form";
+import { TwoFactorForm } from "./two-factor-form";
+import { ApiTokensForm } from "./api-tokens-form";
 
 type PlatformStatus = {
   database: string;
@@ -56,10 +59,15 @@ export default async function SettingsPage() {
           </table>
           <p className="muted" style={{ marginTop: "1rem" }}>
             API keys are stored in the Windows credential store (keyring), not in this UI after save. Database
-            is local PostgreSQL; see docs/setup/postgresql.md in the repo.
+            is local PostgreSQL; see docs/setup/postgresql.md in the repo. Sign-in uses each member password
+            and optional two-factor authentication. Team roles are managed on the Team page. Public API tokens
+            below call `/v1` and keep the signed-in role. Named secrets are managed on the Vault page.
           </p>
         </div>
       )}
+      <PasswordForm />
+      <TwoFactorForm />
+      <ApiTokensForm />
     </>
   );
 }

@@ -32,7 +32,10 @@
 
 - Cost
 - Security
+- Team
 - Settings
+
+Στο επάνω μέρος, δίπλα στο Notifications, υπάρχει κουμπί Help. Ανοίγει κείμενο για την τρέχουσα σελίδα: σε τι χρησιμεύει και τι μπορεί να κάνει ο χρήστης εκεί. Το ίδιο κείμενο εμφανίζεται στην κορυφή κάθε σελίδας, και στο `/login`.
 
 ## 3.2 Κοινές καταστάσεις
 
@@ -111,10 +114,46 @@
 
 Πίνακας ανά agent και ανά model. Αλλαγή budget από αυτή την οθόνη.
 
+## 3.11a Team
+
+Λίστα μελών με ρόλο. Ο owner και ο admin προσθέτουν μέλος με email, όνομα, αρχικό κωδικό και ρόλο `admin`, `member` ή `viewer`. Αλλάζουν ρόλο και αφαιρούν μέλος. Ο owner δεν αφαιρείται.
+
 ## 3.12 Settings
 
-Διαδρομή δεδομένων PostgreSQL, όριο μήνα, λογαριασμός GitHub (email εμφανές, token κρυφό), κατάσταση Docker (reachable ή ο λόγος που δεν είναι).
+Διαδρομή δεδομένων PostgreSQL, όριο μήνα, λογαριασμός GitHub (email εμφανές, token κρυφό), κατάσταση Docker (reachable ή ο λόγος που δεν είναι). Δημιουργία και ανάκληση προσωπικών API tokens για το `/v1`. Αλλαγή κωδικού ιδιοκτήτη. Ενεργοποίηση και απενεργοποίηση TOTP, με QR για scan από authenticator app και εμφάνιση recovery codes μία φορά. Δεν επιλέγεται πάροχος: Google Authenticator, Microsoft Authenticator και κάθε εφαρμογή TOTP διαβάζουν το ίδιο QR. Έξοδος από τη συνεδρία στο topbar.
 
-## 3.13 Όσα δεν σχεδιάζονται ως πλήρεις οθόνες στο MVP
+## 3.12a Sign in
 
-Workflow designer με καμβά, marketplace, billing, Fabric workspace, visual σχολιασμός πάνω σε screenshot, multi-user διαχείριση. Το μενού δεν τις παρουσιάζει ως λειτουργικές.
+Οθόνη `/login` χωρίς το shell. Στην πρώτη εκκίνηση ζητά νέο κωδικό και επιβεβαίωση. Μετά ζητά email και κωδικό. Αν το TOTP είναι ενεργό, ακολουθεί πεδίο για κωδικό authenticator ή recovery.
+
+## 3.13 Οθόνες P8
+
+- Notifications: εξωτερικά κανάλια με URL που δίνει ο χρήστης.
+- Billing: μηνιαία χρήση AI σε EUR, draft/issue/paid ως τοπική λογιστική.
+- Marketplace: τοπικός κατάλογος, εγκατάσταση στο registry.
+- Workflows: κάρτες κόμβων ανά εξάρτηση. Clone για επεξεργασία.
+- Vault: ονόματα secrets, ποτέ οι τιμές.
+
+## 3.14 Maintenance
+
+Διαδρομή `/maintenance`. Λίστα maintenance projects και κουμπί για νέο υπάρχον project από GitHub ή ZIP. Οι φόρμες εισαγωγής, το ticket, το πλάνο και το source control ανοίγουν σε popup, ώστε η σελίδα του project να μένει σύντομη λίστα.
+
+Μετά το ZIP η οθόνη ρωτά αν ο κώδικας μένει τοπικό git ή ανεβαίνει σε νέο ιδιωτικό GitHub repo.
+
+Μετά το scan δείχνει τεχνολογίες και ζητά επιβεβαίωση προφίλ πριν από αλλαγή κώδικα.
+
+Σε project που έχει φτιαχτεί εδώ υπάρχει ενέργεια μετατροπής σε maintenance. Αν τρέχει factory run, η ενέργεια μένει κλειστή μέχρι να τελειώσει ή να ακυρωθεί το run.
+
+Μέσα στο maintenance project:
+
+- Άνοιγμα ενός ή πολλών tickets.
+- Λίστες Draft, Running, και Waiting ή Blocked.
+- Ticket σε draft μέχρι πλάνο και έγκριση.
+- Μετά την έγκριση ο Ticket Agent κάνει την αλλαγή. Το κουμπί Talk to agent ανοίγει προαιρετική συζήτηση.
+- Source control: αρχεία, commits, branch, diff απέναντι στο `develop`.
+- Mark complete αρχειοθετεί το ticket.
+- Από το maintenance project ανοίγει το live site στο `127.0.0.1`, από το `develop` ή από branch ticket. Δίπλα στο Live site, πράσινο φως που αναβοσβήνει σημαίνει ότι το site απαντά. Κόκκινο φως σημαίνει ότι είναι κάτω.
+
+Κάθε σελίδα έχει Help με το τι κάνει και σε τι χρησιμεύει.
+
+Fabric workspace και visual σχολιασμός πάνω σε screenshot μένουν εκτός.

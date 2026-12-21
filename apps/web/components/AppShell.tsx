@@ -1,14 +1,21 @@
+import { HelpProvider } from "./HelpProvider";
+import { PageHelp } from "./PageHelp";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="shell">
-      <Sidebar />
-      <div className="workspace">
-        <Topbar />
-        <main>{children}</main>
+    <HelpProvider>
+      <div className="shell">
+        <Sidebar />
+        <div className="workspace">
+          <Topbar />
+          <main>
+            <PageHelp />
+            {children}
+          </main>
+        </div>
       </div>
-    </div>
+    </HelpProvider>
   );
 }

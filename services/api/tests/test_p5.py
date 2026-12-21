@@ -8,7 +8,7 @@ from app.db import SessionLocal
 from app.models.tables import Approval, MemoryItem, Task, WorkflowRun
 from app.services.ci import profile_commands, workflow_for_profiles
 from app.services.memory import context_block, remember, select_memory
-from app.services.preview import PREVIEW_ROOT, preview_command, preview_port, start_web_preview
+from app.services.preview import PREVIEW_ROOT, preview_command, preview_port, preview_status, start_web_preview
 from app.services.sandbox import WORKSPACES_ROOT
 from app.services.security_scan import parse_scan_output, store_scan
 
@@ -233,6 +233,22 @@ def test_ci_failure_opens_a_defect(client):
         assert "CI failed" in (defect.last_error or "")
     finally:
         db.close()
+
+
+def test_preview_status_marks_the_site_reachable_only_when_it_answers(monkeypatch):
+    monkeypatch.setattr("app.services.preview._container_running", lambda _name: True)
+    monkeypatch.setattr("app.services.preview._http_ok", lambda _url: True)
+    up = preview_status("ebbb97af-4fcf-4303-8840-20edecf989fa")
+    assert up["status"] == "running"
+    assert up["reachable"] is True
+    monkeypatch.setattr("app.services.preview._http_ok", lambda _url: False)
+    down = preview_status("ebbb97af-4fcf-4303-8840-20edecf989fa")
+    assert down["status"] == "running"
+    assert down["reachable"] is False
+    monkeypatch.setattr("app.services.preview._container_running", lambda _name: False)
+    stopped = preview_status("ebbb97af-4fcf-4303-8840-20edecf989fa")
+    assert stopped["status"] == "stopped"
+    assert stopped["reachable"] is False
 
 
 def test_delete_removes_project_memory(client, monkeypatch):

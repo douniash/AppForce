@@ -94,11 +94,12 @@ _INDEX_HTML = """<!doctype html>
 <head>
   <meta charset="utf-8">
   <title>App preview</title>
+  <link rel="stylesheet" href="/styles/theme.css">
   <style>
-    body { font-family: sans-serif; margin: 2rem; background: #0c1220; color: #f8fafc; }
+    body { font-family: sans-serif; margin: 2rem; background: var(--color-background, #0c1220); color: var(--color-text, #f8fafc); }
     h1 { margin-bottom: 0.25rem; }
-    .muted { color: #94a3b8; }
-    .card { border: 1px solid #334155; border-radius: 12px; padding: 1rem; margin: 0.75rem 0; }
+    .muted { color: var(--color-text-muted, #94a3b8); }
+    .card { border: 1px solid var(--color-border, #334155); border-radius: 12px; padding: 1rem; margin: 0.75rem 0; background: var(--color-surface, transparent); }
     button, input, select { font: inherit; padding: 0.4rem 0.6rem; }
     form { display: grid; gap: 0.5rem; max-width: 28rem; margin-top: 1.5rem; }
     pre { white-space: pre-wrap; }
@@ -214,16 +215,21 @@ def preview_command(web: Path) -> str:
 def preview_status(project_id: str) -> dict:
     port = preview_port(project_id)
     running = _container_running(preview_name(project_id))
+    url = f"http://127.0.0.1:{port}"
+    reachable = running and _http_ok(f"{url}/")
     return {
         "project_id": project_id,
-        "url": f"http://127.0.0.1:{port}" if running else None,
+        "url": url if running else None,
         "port": port,
         "status": "running" if running else "stopped",
+        "reachable": reachable,
     }
 
 
 def start_web_preview(project_id: str, host_root: Path) -> dict:
     web = host_root / "apps" / "web"
+    if not (web / "package.json").is_file() and (host_root / "package.json").is_file():
+        web = host_root
     if not (web / "package.json").is_file():
         raise RuntimeError("apps/web has no package.json to preview")
     exe = docker_executable()
@@ -232,8 +238,11 @@ def start_web_preview(project_id: str, host_root: Path) -> dict:
     stop_preview(project_id)
     preview_dir = _write_preview_files(project_id)
     api_port = None
-    if (host_root / "apps" / "api" / "main.py").is_file():
-        api_port = _start_api_preview(project_id, host_root / "apps" / "api")
+    api_root = host_root / "apps" / "api"
+    if not (api_root / "main.py").is_file() and (host_root / "main.py").is_file():
+        api_root = host_root
+    if (api_root / "main.py").is_file():
+        api_port = _start_api_preview(project_id, api_root)
     port = preview_port(project_id)
     name = preview_name(project_id)
     command = preview_command(web)

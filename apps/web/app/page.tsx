@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { apiGet } from "@/lib/api";
+import { apiGet } from "@/lib/api-server";
 import { formatCostDual } from "@/lib/format-cost";
 
 type Project = {
   id: string;
   name: string;
+  category: string;
   status: string;
   progress_percent: number;
   running_agents: number;
@@ -157,6 +158,7 @@ export default async function DashboardPage() {
               <tr>
                 <th>Project</th>
                 <th>Progress</th>
+                <th>Mode</th>
                 <th>Status</th>
                 <th>Your inbox</th>
                 <th>Cost</th>
@@ -177,6 +179,13 @@ export default async function DashboardPage() {
                       <Link href={`/projects/${p.id}`}>{p.name}</Link>
                     </td>
                     <td>{p.progress_percent}%</td>
+                    <td>
+                      {p.category === "maintenance" ? (
+                        <span className="project-maintenance">Maintenance</span>
+                      ) : (
+                        <span className="muted">Build</span>
+                      )}
+                    </td>
                     <td>{p.status}</td>
                     <td>
                       {flags.length === 0 ? (

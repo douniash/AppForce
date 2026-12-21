@@ -43,6 +43,7 @@ type Session = {
 type Project = {
   id: string;
   name: string;
+  category: string;
   status: string;
   budget_eur: number;
   cost_month_eur: number;
@@ -291,6 +292,9 @@ export function RequirementsStudio({
             </div>
             <div className="studio-meta">
               <span className="chip">{session.project_status}</span>
+              {project.category === "maintenance" && (
+                <span className="chip chip-maintenance">Maintenance</span>
+              )}
               <span className="chip chip-soft">v{v.number}</span>
               <span className="chip chip-soft">{v.status}</span>
               {pendingCount > 0 && (

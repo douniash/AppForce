@@ -16,6 +16,7 @@
 - Ο χρήστης δημιουργεί project με όνομα, περιγραφή και κατηγορία.
 - Κατηγορίες: `new_application`, `maintenance`, `enhancement`, `migration`, `assessment`, `security_optimization`.
 - Η κατηγορία `new_application` εκτελεί workflow νέας εφαρμογής. Από τη φάση P6 οι υπόλοιπες κατηγορίες συνδέουν υπάρχον repo και εκτελούν το template `existing_change`.
+- Από τη φάση P9 ένα υπάρχον project μπαίνει και από ZIP. Μετά το ZIP ο χρήστης διαλέγει τοπικό git ή νέο ιδιωτικό GitHub repo.
 
 ### FR-PRJ-02 — Προφίλ στο project
 - Προτεραιότητα: Must. Φάση: P1.
@@ -35,6 +36,27 @@
 ### FR-PRJ-05 — Αρχειοθέτηση
 - Προτεραιότητα: Should. Φάση: P1.
 - Το αρχειοθετημένο project δεν δέχεται νέα runs. Το ιστορικό μένει αναγνώσιμο.
+
+### FR-PRJ-07 — Μετατροπή σε maintenance
+- Προτεραιότητα: Must. Φάση: P9.
+- Project που έχει φτιαχτεί στο AppForge γυρίζει σε maintenance με ενέργεια του χρήστη, ακόμη κι αν δεν είναι `completed`.
+- Αν υπάρχει ενεργό factory run, η μετατροπή απορρίπτεται μέχρι το run να τελειώσει ή να ακυρωθεί.
+- Μετά τη μετατροπή το project δουλεύει με tickets. Το GitHub repo που δημιούργησε η πλατφόρμα μένει δεμένο.
+
+### FR-PRJ-08 — Scan τεχνολογιών
+- Προτεραιότητα: Must. Φάση: P9.
+- Μετά από GitHub ή ZIP το AppForge σκανάρει το repo και δείχνει γλώσσες, manifests και προφίλ που αναγνώρισε.
+- Αν βρεθεί τεχνολογία έξω από `web-next`, `rest-fastapi` και `mobile-flutter`, η οθόνη το γράφει και περιμένει να επιβεβαιώσει ο χρήστης τα προφίλ που μπορεί να δουλέψει.
+- Χωρίς επιβεβαίωση δεν ανοίγει ticket που αλλάζει κώδικα.
+
+### FR-PRJ-09 — Tickets maintenance
+- Προτεραιότητα: Must. Φάση: P9.
+- Στην οθόνη maintenance ο χρήστης ανοίγει ένα ή πολλά tickets για update, upgrade ή extend.
+- Νέο ticket μένει `draft` μέχρι να βγει πλάνο. Το πλάνο περιμένει έγκριση. Μετά την έγκριση το ticket γίνεται `running`.
+- Πολλά tickets του ίδιου project μπορούν να τρέχουν μαζί, το καθένα σε δικό του branch.
+- Λίστες της οθόνης: draft, running, και όσα περιμένουν έγκριση ή είναι blocked.
+- Ο χρήστης βλέπει δέντρο αρχείων, commits, branch και diff απέναντι στο `develop`.
+- Mark complete αρχειοθετεί το ticket. Η αλλαγή μένει στο branch του ticket. Το P9 δεν ανοίγει PR και δεν κάνει merge στο `develop`.
 
 ### FR-PRJ-06 — Διαγραφή
 - Προτεραιότητα: Should. Φάση: P1.
@@ -281,7 +303,7 @@
 
 ## 2.13 Αντιστοίχιση κατηγορίας ανάλυσης
 
-Η ανάλυση περιγράφει και λειτουργίες που εδώ είναι Won't ή Could. Δεν χάθηκαν. Περιμένουν την φάση τους: visual designer, marketplace, multi-tenant, billing, license compliance, component library, scheduled maintenance, model benchmarking, live visual feedback πάνω σε screenshot.
+Η ανάλυση περιγράφει και λειτουργίες που εδώ είναι Won't ή Could. Δεν χάθηκαν. Στο τοπικό P8 μπήκαν visual designer, marketplace, billing και κανάλια ειδοποιήσεων. Το P9 είναι maintenance με tickets. Περιμένουν ακόμα: multi-tenant πέρα από μία ομάδα, license compliance, component library, scheduled maintenance, live visual feedback πάνω σε screenshot.
 
 ## 2.14 Πρώτη φάση υλοποίησης ανά ενότητα
 
@@ -289,7 +311,7 @@
 
 | Ενότητα | Πρώτη φάση με Must |
 |---|---|
-| 2.1 Projects | P1 |
+| 2.1 Projects | P1, maintenance tickets στο P9 |
 | 2.2 Requirements | P2 |
 | 2.3 Agents (κοινοί ρόλοι) | P1 registry, P3 εκτέλεση |
 | 2.4 Orchestration | P3 |

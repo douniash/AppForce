@@ -309,6 +309,9 @@ export function ProjectList() {
                   <div>
                     <strong>{project.name}</strong>
                     <p className="muted">{projectType(project.profiles)}</p>
+                    {project.category === "maintenance" && (
+                      <span className="project-maintenance">Maintenance</span>
+                    )}
                   </div>
                   <span className={`project-status status-${project.status}`}>{project.status}</span>
                 </div>
@@ -361,6 +364,7 @@ export function ProjectList() {
             <thead>
               <tr>
                 <th>Name</th>
+                <th>Mode</th>
                 <th>Status</th>
                 <th>Progress</th>
                 <th>Budget</th>
@@ -374,6 +378,13 @@ export function ProjectList() {
                 <tr key={project.id}>
                   <td>
                     <Link href={`/projects/${project.id}`}>{project.name}</Link>
+                  </td>
+                  <td>
+                    {project.category === "maintenance" ? (
+                      <span className="project-maintenance">Maintenance</span>
+                    ) : (
+                      <span className="muted">Build</span>
+                    )}
                   </td>
                   <td>
                     <span className="pill">{project.status}</span>

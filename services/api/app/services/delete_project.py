@@ -58,7 +58,8 @@ def delete_project(db: Session, project_id: str) -> dict:
     binding = db.get(RepositoryBinding, project_id)
     github_owner = binding.github_owner if binding else None
     github_repo = binding.github_repo if binding else None
-    connected = bool(binding and (binding.origin or "created") == "connected")
+    origin = (binding.origin or "created") if binding else "created"
+    connected = origin == "connected" or (origin == "uploaded" and not github_repo)
 
     _cancel_active_runs(db, project_id)
     db.flush()
@@ -257,6 +258,12 @@ def _delete_project_rows(db: Session, project_id: str) -> None:
     db.execute(delete(Notification).where(Notification.project_id == project_id))
     db.execute(delete(MemoryItem).where(MemoryItem.scope == "project", MemoryItem.scope_id == project_id))
     db.execute(delete(UsageRecord).where(UsageRecord.project_id == project_id))
+    from app.models.tables import MaintenanceTicket, TicketMessage
+
+    ticket_ids = list(db.scalars(select(MaintenanceTicket.id).where(MaintenanceTicket.project_id == project_id)).all())
+    if ticket_ids:
+        db.execute(delete(TicketMessage).where(TicketMessage.ticket_id.in_(ticket_ids)))
+    db.execute(delete(MaintenanceTicket).where(MaintenanceTicket.project_id == project_id))
     db.execute(delete(RepositoryBinding).where(RepositoryBinding.project_id == project_id))
     db.execute(delete(ProjectProfile).where(ProjectProfile.project_id == project_id))
     db.execute(delete(AuditEvent).where(AuditEvent.project_id == project_id))

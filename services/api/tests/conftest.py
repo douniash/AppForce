@@ -56,6 +56,10 @@ def truncate_and_seed() -> None:
         "usage_records",
         "memory_items",
         "notifications",
+        "notification_channels",
+        "billing_invoice_lines",
+        "billing_invoices",
+        "marketplace_installs",
         "approvals",
         "artifacts",
         "requirement_items",
@@ -66,13 +70,21 @@ def truncate_and_seed() -> None:
         "tasks",
         "workflow_runs",
         "audit_events",
+        "ticket_messages",
+        "maintenance_tickets",
         "projects",
+        "team_members",
+        "teams",
         "agent_prompt_versions",
         "agent_definitions",
         "workflow_templates",
         "stack_profiles",
         "secret_refs",
         "eval_runs",
+        "auth_recovery_codes",
+        "auth_challenges",
+        "api_tokens",
+        "auth_sessions",
         "users",
     ]
     with engine.begin() as connection:
@@ -101,7 +113,12 @@ def client():
     engine.dispose()
 
 
+TEST_OWNER_PASSWORD = "test-password-ok"
+
+
 @pytest.fixture(autouse=True)
 def isolated_database(client):
     truncate_and_seed()
+    setup = client.post("/auth/setup", json={"password": TEST_OWNER_PASSWORD})
+    assert setup.status_code == 200, setup.text
     yield

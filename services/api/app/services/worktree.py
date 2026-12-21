@@ -15,8 +15,10 @@ from app.services.github_publish import (
     _ensure_local_repo,
     _ensure_remote,
     _owner,
+    clear_invalid_checkout,
     ensure_develop_branch,
     github_ready,
+    is_project_checkout,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -135,26 +137,34 @@ def ensure_project_repo(db: Session, project: Project) -> Path:
         db.add(binding)
         db.commit()
     local = REPOS_ROOT / project.id
-    connected = (binding.origin or "created") == "connected"
-    if local.exists() and not (local / ".git").is_dir():
-        shutil.rmtree(local)
-    if connected and not (local / ".git").is_dir():
+    origin = binding.origin or "created"
+    if origin == "uploaded" and not binding.remote_url:
+        if not is_project_checkout(local):
+            raise WorktreeError("Uploaded repository checkout is missing")
+        return local
+    connected = origin == "connected"
+    try:
+        if local.exists() and not is_project_checkout(local):
+            clear_invalid_checkout(local)
+    except PublishError as exc:
+        raise WorktreeError(str(exc)) from exc
+    if connected and not is_project_checkout(local):
         local.parent.mkdir(parents=True, exist_ok=True)
         _git_clone(binding.remote_url, local)
     try:
         ensure_develop_branch(
             project,
-            binding.github_owner,
-            binding.github_repo,
+            binding.github_owner or "",
+            binding.github_repo or "",
             binding.remote_url,
         )
     except PublishError as exc:
         raise WorktreeError(str(exc)) from exc
-    if not (local / ".git").is_dir():
+    if not is_project_checkout(local):
         local.parent.mkdir(parents=True, exist_ok=True)
         _git_clone(binding.remote_url, local)
     elif not connected:
-        _ensure_local_repo(project, binding.github_owner, binding.github_repo, binding.remote_url)
+        _ensure_local_repo(project, binding.github_owner or "", binding.github_repo or "", binding.remote_url)
     _git(local, ["fetch", "origin", "develop"])
     return local
 

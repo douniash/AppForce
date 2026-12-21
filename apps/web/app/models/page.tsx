@@ -1,5 +1,5 @@
 import { ModelsClient } from "./models-client";
-import { apiGet } from "@/lib/api";
+import { apiGet } from "@/lib/api-server";
 
 type Models = {
   primary_provider: string;

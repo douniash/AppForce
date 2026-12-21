@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.services.channels import deliver_notification
 from app.models.tables import (
     AgentDefinition,
     CostReservation,
@@ -241,6 +242,8 @@ def notify_once(
             body=body,
         )
     )
+    db.flush()
+    deliver_notification(db, title=title, body=body, type=type, project_id=project_id)
 
 
 def note_budget_thresholds(db: Session, project_id: str) -> None:

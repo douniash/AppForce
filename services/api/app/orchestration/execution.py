@@ -6,7 +6,7 @@ from datetime import timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.tables import Approval, Artifact, AuditEvent, Project, Task, WorkflowRun
+from app.models.tables import Approval, Artifact, AuditEvent, MaintenanceTicket, Project, Task, WorkflowRun
 from app.orchestration.common import (
     SANDBOX_AGENT_KEYS,
     _has_pending_job,
@@ -38,6 +38,7 @@ from app.services.docker_status import docker_available
 from app.services.github_publish import PublishError, publish_run_pull_request
 from app.services.reviewer import write_review
 from app.services.sandbox import SandboxResult, prepare_workspace, run_commands
+from app.services.ticket_agent import apply_ticket
 from app.services.worktree import (
     IntegrationConflict,
     WorktreeError,
@@ -561,6 +562,14 @@ def _run_reviewer_task(db: Session, run: WorkflowRun, task: Task, *, feedback: s
             body=review["summary"][:500],
         )
         return
+    if run.ticket_id:
+        task.status = "passed"
+        task.finished_at = _utcnow()
+        run.status = "succeeded"
+        run.finished_at = _utcnow()
+        db.flush()
+        on_task_finished(db, task.id)
+        return
     try:
         binding = publish_run_pull_request(db, run)
         pr_url = binding.pull_request_url
@@ -607,6 +616,38 @@ def _run_reviewer_task(db: Session, run: WorkflowRun, task: Task, *, feedback: s
     )
     task.status = "passed"
     task.finished_at = _utcnow()
+    db.flush()
+    on_task_finished(db, task.id)
+
+
+def _run_ticket_agent_task(db: Session, run: WorkflowRun, task: Task) -> None:
+    project = db.get(Project, run.project_id)
+    ticket = db.get(MaintenanceTicket, run.ticket_id) if run.ticket_id else None
+    if project is None or ticket is None:
+        task.status = "failed"
+        task.last_error = "Ticket not found"
+        task.finished_at = _utcnow()
+        run.status = "failed"
+        return
+    try:
+        summary = apply_ticket(db, project, ticket, task)
+    except (gateway.GatewayError, ValueError, json.JSONDecodeError, WorktreeError, RuntimeError) as exc:
+        message = exc.message if isinstance(exc, gateway.GatewayError) else str(exc)
+        handle_task_failure(db, run, task, message, command="ticket_apply")
+        return
+    db.add(
+        Artifact(
+            project_id=run.project_id,
+            task_id=task.id,
+            type="implementation",
+            title=f"Ticket agent {ticket.title}",
+            body=summary,
+        )
+    )
+    task.status = "passed"
+    task.finished_at = _utcnow()
+    run.status = "succeeded"
+    run.finished_at = _utcnow()
     db.flush()
     on_task_finished(db, task.id)
 
@@ -681,6 +722,8 @@ def execute_task_stub(db: Session, task_id: str) -> bool:
         _run_architect_task(db, run, task, feedback=feedback)
     elif task.agent_key == "reviewer":
         _run_reviewer_task(db, run, task, feedback=feedback)
+    elif task.agent_key == "ticket_agent":
+        _run_ticket_agent_task(db, run, task)
     else:
         task.status = "passed"
         task.finished_at = _utcnow()

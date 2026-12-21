@@ -19,13 +19,19 @@ test("existing routes stay reachable from the shell", () => {
   for (const href of [
     "/",
     "/projects",
+    "/maintenance",
     "/approvals",
     "/agents",
     "/models",
     "/events",
     "/notifications",
     "/settings",
+    "/team",
     "/knowledge",
+    "/workflows",
+    "/marketplace",
+    "/billing",
+    "/vault",
   ]) {
     assert.ok(hrefs.includes(href), href);
   }

@@ -5,6 +5,7 @@ import { apiGet } from "@/lib/api";
 import { CostPanel } from "./cost-panel";
 import { FactoryRun } from "./factory-run";
 import { RepositoryPanel } from "./repository-panel";
+import { MaintenanceSwitch } from "./maintenance-switch";
 import { RequirementsStudio } from "./requirements-studio";
 
 type Project = { id: string; status: string };
@@ -24,6 +25,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     <div className="project-workspace">
       <RequirementsStudio projectId={projectId}>
         <RepositoryPanel projectId={projectId} />
+        <MaintenanceSwitch projectId={projectId} />
         {showFactory && (
           <FactoryRun projectId={projectId} onProjectStatus={(s) => setStatus(s)} />
         )}

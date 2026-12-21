@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/api";
+import { ChannelsForm } from "./channels-form";
 
 type Summary = {
   date: string;
@@ -48,6 +49,7 @@ export default function NotificationsPage() {
     <>
       <h2>Notifications</h2>
       <p className="muted">In-app notices for approvals, failed tasks, and budget limits.</p>
+      <ChannelsForm />
       {summary && (
         <section className="card notification-today">
           <p className="studio-eyebrow">Daily summary</p>

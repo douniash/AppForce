@@ -1,4 +1,4 @@
-import { apiGet } from "@/lib/api";
+import { apiGet } from "@/lib/api-server";
 import { AgentsClient, type Agent, type Score } from "./agents-client";
 
 export default async function AgentsPage() {

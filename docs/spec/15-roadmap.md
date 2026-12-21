@@ -51,7 +51,33 @@ Template `new_web_api`, worker, worktrees, sandbox Node και Python, quality g
 
 ### P8 — Εμπορική πλατφόρμα
 
-Ομάδες, δικαιώματα πέρα από τον έναν χρήστη, billing, marketplace, public API, visual workflow designer, εξωτερικά κανάλια ειδοποιήσεων, Vault, Temporal αν η μηχανή jobs δεν φτάνει.
+Υλοποίηση σε κομμάτια, με έλεγχο μετά από κάθε κομμάτι:
+
+- P8.1: κωδικός ιδιοκτήτη, συνεδρία, προστασία API και UI.
+- P8.2: TOTP δύο παραγόντων και κωδικοί ανάκτησης.
+- P8.3: ομάδες και δικαιώματα owner, admin, member, viewer.
+- P8.4: δημόσιο `/v1` με προσωπικά API tokens.
+- P8.5: εξωτερικά κανάλια webhook, Slack, Teams, Telegram. Ο χρήστης δίνει το URL. Δεν επινοούνται tokens.
+- P8.6: τοπικό billing από πραγματικά `usage_records`. Δεν υπάρχει payment processor.
+- P8.7: τοπικό marketplace. Η εγκατάσταση γράφει στο registry αυτού του workspace.
+- P8.8: visual workflow designer. Τα built-in templates μένουν read-only. Επεξεργασία γίνεται σε clone.
+- P8.9: Vault για ονομασμένα secrets στο Windows keyring. Η τιμή δεν επιστρέφεται.
+- P8.10: η μηχανή jobs στην PostgreSQL μένει. Το Temporal δεν εγκαθίσταται, γιατί ο πίνακας jobs καλύπτει την τοπική εκτέλεση.
+
+### P9 — Maintenance
+
+Οθόνη και ροή για υπάρχοντα projects και για projects που έχουν φτιαχτεί εδώ.
+
+- Είσοδος από GitHub repo ή από ZIP. Μετά το ZIP ο χρήστης διαλέγει τοπικό git ή νέο ιδιωτικό GitHub repo.
+- Scan τεχνολογιών. Αν βρεθεί stack έξω από `web-next`, `rest-fastapi` και `mobile-flutter`, το UI δείχνει τι βρέθηκε και περιμένει επιβεβαίωση των προφίλ που μπορεί να δουλέψει.
+- Κουμπί μετατροπής σε maintenance οποτεδήποτε, εκτός αν υπάρχει ενεργό factory run. Τότε πρώτα τελειώνει ή ακυρώνεται το run.
+- Tickets, ένα ή πολλά. Κάθε ticket βγάζει πλάνο και περιμένει έγκριση πριν τρέξει.
+- Παράλληλα tickets σε ξεχωριστά branches.
+- Source control του ticket: δέντρο αρχείων, λίστα commits, branch, και diff απέναντι στο `develop`.
+- Λίστες: draft, running, και όσα περιμένουν έγκριση ή είναι blocked.
+- Mark complete αρχειοθετεί το ticket. Η αλλαγή μένει στο branch του ticket. Δεν ανοίγει PR και δεν γίνεται merge στο `develop` στο P9.
+
+Οι απενεργοποιημένες οθόνες Home, Playground, Repositories, Testing, Deployments και Costs μένουν εκτός P9. Το Fabric μένει στην P7.
 
 ## 15.2 Backlog υλοποίησης
 
@@ -82,6 +108,9 @@ Template `new_web_api`, worker, worktrees, sandbox Node και Python, quality g
 | BL-021 | P6 | Άνοιγμα υπάρχοντος repo |
 | BL-022 | P7 | Fabric, μόνο μετά από νέα απόφαση |
 | BL-023 | P8 | Multi-tenant και billing |
+| BL-024 | P8.1 | Κωδικός ιδιοκτήτη και συνεδρία |
+| BL-025 | P8.2 | TOTP δύο παραγόντων |
+| BL-026 | P9 | Maintenance: GitHub ή ZIP, scan τεχνολογιών, tickets, source control |
 
 ## 15.3 Ορισμός του επόμενου βήματος μετά την έγκριση
 

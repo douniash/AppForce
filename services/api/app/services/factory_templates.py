@@ -159,3 +159,21 @@ EXISTING_CHANGE_TEMPLATE = {
         ],
     },
 }
+
+TICKET_CHANGE_TEMPLATE = {
+    "key": "ticket_change",
+    "name": "Carry out a maintenance ticket",
+    "profile_keys": [],
+    "definition": {
+        "nodes": [
+            {
+                "key": "ticket_apply",
+                "agent_key": "ticket_agent",
+                "title": "Apply the ticket",
+                "depends_on": [],
+                "ownership_globs": ["**"],
+            }
+        ],
+        "gates": [],
+    },
+}

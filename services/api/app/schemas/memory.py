@@ -26,6 +26,7 @@ class PreviewOut(BaseModel):
     url: str | None
     port: int
     status: str
+    reachable: bool = False
 
 
 class CiReport(BaseModel):

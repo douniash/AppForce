@@ -59,6 +59,16 @@ flowchart TD
 
 Στάδια: `repo_intel` γράφει inventory πριν από αλλαγές → `change_impl` αλλάζει τον υπάρχοντα κώδικα χωρίς scaffold νέας εφαρμογής → `qa_change` τρέχει τα υπάρχοντα tests → review → PR προς `develop`.
 
+## 5.5a Tickets maintenance
+
+Φάση P9. Κάθε ticket είναι δικό του run πάνω στο maintenance project.
+
+1. Το ticket ξεκινά `draft`.
+2. Βγαίνει πλάνο και το ticket περιμένει έγκριση.
+3. Μετά την έγκριση ο Ticket Agent κάνει αυτό που λέει το ticket σε branch `ticket/<id>` από το `develop` ή από τον τοπικό κλάδο βάσης. Ο χρήστης μπορεί προαιρετικά να ανοίξει συζήτηση με τον agent.
+4. Άλλο ticket του ίδιου project μπορεί να τρέχει παράλληλα σε άλλο branch.
+5. Το P9 δεν ανοίγει PR και δεν κάνει merge. Ο χρήστης διαβάζει diff και commits και μετά πατά Mark complete, που αρχειοθετεί το ticket.
+
 ## 5.6 File ownership και integrator
 
 Πριν το `running`, το task έχει λίστα glob. Το `write_files` αποτυγχάνει εκτός λίστας και το γεγονός γράφεται στο ίχνος.

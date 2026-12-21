@@ -9,7 +9,13 @@ from app.models.tables import (
     User,
     WorkflowTemplate,
 )
-from app.services.factory_templates import EXISTING_CHANGE_TEMPLATE, NEW_MOBILE_TEMPLATE, NEW_WEB_API_TEMPLATE
+from app.services.factory_templates import (
+    EXISTING_CHANGE_TEMPLATE,
+    NEW_MOBILE_TEMPLATE,
+    NEW_WEB_API_TEMPLATE,
+    TICKET_CHANGE_TEMPLATE,
+)
+from app.services.teams import ensure_default_team
 
 CODER_SUFFIX = (
     "When you change code that can be run, built, or type-checked, the platform will run "
@@ -88,6 +94,15 @@ AGENT_ROWS = [
     ),
     ("qa", "QA Engineer", "coder", 3.0, 30, "declared_ownership", ["test_report"]),
     ("reviewer", "Code Reviewer", "planner", 1.5, 15, "none", ["review"]),
+    (
+        "ticket_agent",
+        "Ticket Agent",
+        "coder",
+        3.0,
+        30,
+        "declared_ownership",
+        ["implementation"],
+    ),
     ("data_bi", "Data / BI", "planner", 1.5, 15, "none", []),
 ]
 
@@ -101,6 +116,7 @@ def _agent_tools(key: str) -> list[str]:
         "mobile_developer": ["git_worktree", "write_files", "run_sandbox"],
         "qa": ["write_files", "run_sandbox", "write_artifact"],
         "reviewer": ["write_artifact"],
+        "ticket_agent": ["git_worktree", "write_files"],
         "data_bi": [],
     }
     return common + mapping.get(key, [])
@@ -126,6 +142,13 @@ def _prompt_for(key: str, role: str) -> str:
         return base + " " + CODER_SUFFIX
     if key == "reviewer":
         return base + " Review changes against requirements and produce approve or request-changes decisions."
+    if key == "ticket_agent":
+        return (
+            base
+            + " Carry out the maintenance ticket on its own branch. "
+            + "Ask the user only when the ticket cannot be done safely without an answer. "
+            + "Conversation is optional."
+        )
     if key == "data_bi":
         return base + " Reserved for Fabric phase."
     return base
@@ -140,6 +163,8 @@ def ensure_seed_data(db: Session) -> None:
                 display_name=settings.owner_display_name,
             )
         )
+        db.flush()
+    ensure_default_team(db)
 
     for row in STACK_ROWS:
         existing = db.get(StackProfile, row["key"])
@@ -183,7 +208,7 @@ def ensure_seed_data(db: Session) -> None:
         else:
             agent.allowed_profiles = _agent_profiles(key)
 
-    for spec in (NEW_WEB_API_TEMPLATE, NEW_MOBILE_TEMPLATE, EXISTING_CHANGE_TEMPLATE):
+    for spec in (NEW_WEB_API_TEMPLATE, NEW_MOBILE_TEMPLATE, EXISTING_CHANGE_TEMPLATE, TICKET_CHANGE_TEMPLATE):
         template = db.get(WorkflowTemplate, spec["key"])
         if not template:
             db.add(

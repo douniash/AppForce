@@ -101,6 +101,126 @@ test("notifications and dashboard show the Today summary", () => {
   assert.match(dashboard, /\/notifications\/summary/);
 });
 
+test("every page can show help and the topbar has a Help button", () => {
+  const topbar = readFileSync(join(root, "components", "Topbar.tsx"), "utf8");
+  const shell = readFileSync(join(root, "components", "AppShell.tsx"), "utf8");
+  const help = readFileSync(join(root, "lib", "page-help.ts"), "utf8");
+  const login = readFileSync(join(root, "app", "login", "page.tsx"), "utf8");
+  assert.match(topbar, /Help/);
+  assert.match(topbar, /topbar-help/);
+  assert.match(shell, /PageHelp/);
+  assert.match(help, /What this page is for|purpose:/);
+  assert.match(help, /\/billing/);
+  assert.match(help, /\/vault/);
+  assert.match(help, /\/workflows/);
+  assert.match(login, /helpFor\("\/login"\)/);
+  assert.match(css, /\.page-help/);
+  assert.match(css, /\.topbar-help/);
+});
+
+test("login protects the workspace and settings can change the password", () => {
+  const login = readFileSync(join(root, "app", "login", "page.tsx"), "utf8");
+  const settings = readFileSync(join(root, "app", "settings", "page.tsx"), "utf8");
+  const passwordForm = readFileSync(join(root, "app", "settings", "password-form.tsx"), "utf8");
+  const api = readFileSync(join(root, "lib", "api.ts"), "utf8");
+  const middleware = readFileSync(join(root, "middleware.ts"), "utf8");
+  const twoFactorForm = readFileSync(join(root, "app", "settings", "two-factor-form.tsx"), "utf8");
+  assert.match(login, /\/auth\/setup/);
+  assert.match(login, /\/auth\/login/);
+  assert.match(login, /\/auth\/2fa\/verify/);
+  assert.match(login, /Set owner password/);
+  assert.match(login, /Two-factor code/);
+  assert.match(settings, /PasswordForm/);
+  const apiTokens = readFileSync(join(root, "app", "settings", "api-tokens-form.tsx"), "utf8");
+  assert.match(settings, /TwoFactorForm/);
+  assert.match(settings, /ApiTokensForm/);
+  assert.match(apiTokens, /\/api-tokens/);
+  assert.match(apiTokens, /\/v1\/projects/);
+  assert.match(apiTokens, /Authorization: Bearer/);
+  assert.match(passwordForm, /\/auth\/password/);
+  assert.match(twoFactorForm, /\/auth\/2fa\/setup/);
+  assert.match(twoFactorForm, /\/auth\/2fa\/enable/);
+  assert.match(twoFactorForm, /recovery_codes/);
+  assert.match(twoFactorForm, /QRCode\.toDataURL/);
+  assert.match(twoFactorForm, /Google Authenticator/);
+  assert.match(twoFactorForm, /Microsoft Authenticator/);
+  assert.match(css, /\.totp-qr/);
+  assert.match(api, /credentials: "include"/);
+  assert.match(api, /\/api-proxy/);
+  assert.match(middleware, /appforge_session/);
+  assert.match(css, /\.auth-screen/);
+});
+
+test("remaining P8 screens cover channels, billing, marketplace, workflows, and vault", () => {
+  const notifications = readFileSync(join(root, "app", "notifications", "page.tsx"), "utf8");
+  const channels = readFileSync(join(root, "app", "notifications", "channels-form.tsx"), "utf8");
+  const billing = readFileSync(join(root, "app", "billing", "page.tsx"), "utf8");
+  const marketplace = readFileSync(join(root, "app", "marketplace", "page.tsx"), "utf8");
+  const workflows = readFileSync(join(root, "app", "workflows", "page.tsx"), "utf8");
+  const vault = readFileSync(join(root, "app", "vault", "page.tsx"), "utf8");
+  assert.match(notifications, /ChannelsForm/);
+  assert.match(channels, /\/notification-channels/);
+  assert.match(channels, /Slack/);
+  assert.match(billing, /\/billing\/invoices/);
+  assert.match(billing, /no payment processor/);
+  assert.match(marketplace, /\/marketplace/);
+  assert.match(marketplace, /Install/);
+  assert.match(workflows, /Clone to edit/);
+  assert.match(workflows, /workflow-canvas/);
+  assert.match(vault, /\/vault/);
+  assert.match(vault, /Values are never returned/);
+  assert.match(css, /\.workflow-canvas/);
+});
+
+test("maintenance screens cover intake, tickets, and source control", () => {
+  const board = readFileSync(join(root, "app", "maintenance", "page.tsx"), "utf8");
+  const detail = readFileSync(join(root, "app", "maintenance", "[id]", "page.tsx"), "utf8");
+  const dialog = readFileSync(join(root, "components", "Dialog.tsx"), "utf8");
+  assert.match(board, /Upload ZIP/);
+  assert.match(board, /Connect repository/);
+  assert.match(board, /Waiting or blocked/);
+  assert.match(board, /Add project/);
+  assert.match(detail, /Confirm profiles/);
+  assert.match(detail, /Mark complete/);
+  assert.match(detail, /Source control/);
+  assert.match(detail, /Keep local git/);
+  assert.match(detail, /New ticket/);
+  assert.match(detail, /Talk to agent/);
+  assert.match(detail, /Apply with ticket agent/);
+  assert.match(detail, /Open live site/);
+  assert.match(detail, /live-light/);
+  assert.match(detail, /Live site is running/);
+  assert.match(detail, /Live site is down/);
+  assert.match(detail, /reachable/);
+  assert.match(detail, /\/maintenance\/\$\{params.id\}\/preview/);
+  assert.match(css, /\.live-light\.is-up/);
+  assert.match(css, /\.live-light\.is-down/);
+  assert.match(detail, /<Dialog/);
+  assert.match(dialog, /role="dialog"/);
+  assert.match(css, /\.dialog-backdrop/);
+});
+
+test("team page can add members and change roles", () => {
+  const teamPage = readFileSync(join(root, "app", "team", "team-client.tsx"), "utf8");
+  assert.match(teamPage, /\/team\/members/);
+  assert.match(teamPage, /Add member/);
+  assert.match(teamPage, /viewer/);
+  assert.match(teamPage, /admin/);
+});
+
+test("projects show when they have been switched to maintenance", () => {
+  const maintenanceSwitch = readFileSync(join(root, "app", "projects", "[id]", "maintenance-switch.tsx"), "utf8");
+  const dashboard = readFileSync(join(root, "app", "page.tsx"), "utf8");
+  assert.match(projectList, /project.category === "maintenance"/);
+  assert.match(projectList, /Maintenance/);
+  assert.match(studio, /project.category === "maintenance"/);
+  assert.match(studio, /chip-maintenance/);
+  assert.match(maintenanceSwitch, /This project is in maintenance/);
+  assert.match(maintenanceSwitch, /\/maintenance\/\$\{projectId\}/);
+  assert.match(dashboard, /p.category === "maintenance"/);
+  assert.match(css, /\.project-maintenance/);
+});
+
 test("projects can be deleted from the list and the project page", () => {
   const deleteHelper = readFileSync(join(root, "app", "projects", "delete-project.tsx"), "utf8");
   const api = readFileSync(join(root, "lib", "api.ts"), "utf8");

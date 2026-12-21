@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -38,6 +38,7 @@ from app.services.connect_repo import (
 from app.services.intelligence import latest_intelligence, store_intelligence
 from app.services.sandbox import workspace_dir
 from app.services.security_scan import latest_scan, run_dependency_scan, store_scan
+from app.services.teams import ensure_default_team
 from app.services.worktree import REPOS_ROOT
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -145,10 +146,11 @@ def list_projects(db: Session = Depends(get_db)) -> list[ProjectOut]:
 
 
 @router.post("", response_model=ProjectOut, status_code=201)
-def create_project(body: ProjectCreate, db: Session = Depends(get_db)) -> ProjectOut:
-    owner = db.scalar(select(User).where(User.email == settings.owner_email))
+def create_project(body: ProjectCreate, request: Request, db: Session = Depends(get_db)) -> ProjectOut:
+    owner = request.state.user
     if not owner:
         raise HTTPException(status_code=503, detail=error_dict("not_ready", "Owner user not seeded"))
+    team = ensure_default_team(db)
 
     for profile_key in body.profiles:
         stack = db.get(StackProfile, profile_key)
@@ -183,6 +185,7 @@ def create_project(body: ProjectCreate, db: Session = Depends(get_db)) -> Projec
 
     project = Project(
         owner_id=owner.id,
+        team_id=team.id,
         name=body.name,
         category=body.category,
         status="draft",

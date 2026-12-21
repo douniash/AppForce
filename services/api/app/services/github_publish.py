@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 
@@ -135,6 +137,34 @@ def _copy_workspace(project_id: str, dest: Path) -> None:
         shutil.copy2(path, target)
 
 
+def is_project_checkout(local: Path) -> bool:
+    if not local.is_dir():
+        return False
+    result = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        cwd=local,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0 or not result.stdout.strip():
+        return False
+    return Path(result.stdout.strip()).resolve() == local.resolve()
+
+
+def clear_invalid_checkout(local: Path) -> None:
+    if not local.exists() or is_project_checkout(local):
+        return
+    leftovers = [path.name for path in local.iterdir()]
+    if any(name != ".git" for name in leftovers):
+        raise PublishError("The local checkout is not this project's repository")
+    def _clear_readonly(func, path, _exc):
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+
+    shutil.rmtree(local, onexc=_clear_readonly)
+
+
 def _ensure_local_repo(
     project: Project,
     owner: str,
@@ -143,9 +173,8 @@ def _ensure_local_repo(
 ) -> Path:
     local = REPOS_ROOT / project.id
     remote = remote_url or f"https://github.com/{owner}/{repo}.git"
-    if local.exists() and not (local / ".git").is_dir():
-        shutil.rmtree(local)
-    if not (local / ".git").is_dir():
+    clear_invalid_checkout(local)
+    if not is_project_checkout(local):
         local.mkdir(parents=True, exist_ok=True)
         _git(local, ["init", "-b", "develop"])
         _git(local, ["remote", "add", "origin", remote])

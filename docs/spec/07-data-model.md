@@ -33,7 +33,47 @@ erDiagram
 
 ### users
 
-Ένας χρήστης στο MVP. Πεδία: `id`, `email`, `display_name`, `created_at`. Το email του ιδιοκτήτη είναι `douniash@gmail.com`. Δεν αποθηκεύεται κωδικός αν η είσοδος είναι τοπική και μοναδική. Το πεδίο υπάρχει ώστε η μελλοντική σύνδεση με ταυτότητα να μην αλλάξει τον πίνακα projects.
+Ένας χρήστης. Πεδία: `id`, `email`, `display_name`, `password_hash`, `totp_enabled`, `totp_secret`, `totp_pending_secret`, `created_at`. Το email του ιδιοκτήτη είναι `douniash@gmail.com`. Το `password_hash` μένει κενό μέχρι την πρώτη ρύθμιση κωδικού. Δεν αποθηκεύεται ο κωδικός σε καθαρή μορφή. Το `totp_secret` μένει στην τοπική βάση και δεν επιστρέφεται μετά την ενεργοποίηση.
+
+### api_tokens
+
+`id`, `user_id`, `name`, `token_prefix`, `token_hash`, `created_at`, `last_used_at`, `revoked_at`. Το secret δεν αποθηκεύεται. Το prefix είναι τα πρώτα γράμματα για αναγνώριση στη λίστα.
+
+### auth_sessions
+
+`id`, `user_id`, `token_hash`, `expires_at`, `created_at`. Το cookie κρατά το token. Στη βάση μένει μόνο το SHA-256 του token.
+
+### auth_challenges
+
+`id`, `user_id`, `token_hash`, `expires_at`, `created_at`. Κρατά το εκκρεμές βήμα TOTP μετά από σωστό κωδικό.
+
+### auth_recovery_codes
+
+`id`, `user_id`, `code_hash`, `used_at`, `created_at`. Κάθε κωδικός ανάκτησης χρησιμοποιείται μία φορά.
+
+### teams
+
+`id`, `name`, `created_at`. Στο P8.3 υπάρχει μία προεπιλεγμένη ομάδα `AppForge`.
+
+### notification_channels
+
+`id`, `kind` (`webhook`, `slack`, `teams`, `telegram`), `name`, `target_url`, `enabled`, `last_status`, `last_error`, `created_at`. Το URL το δίνει ο χρήστης.
+
+### billing_invoices
+
+`id`, `period` (`YYYY-MM`), `status` (`draft`, `issued`, `paid`), `amount_eur`, `created_at`, `issued_at`, `paid_at`. Το ποσό βγαίνει από `usage_records`.
+
+### billing_invoice_lines
+
+`id`, `invoice_id`, `description`, `amount_eur`.
+
+### marketplace_installs
+
+`id`, `catalog_key`, `installed_by`, `created_at`.
+
+### team_members
+
+`id`, `team_id`, `user_id`, `role`, `created_at`. Ρόλοι: `owner`, `admin`, `member`, `viewer`.
 
 ### stack_profiles
 
@@ -59,7 +99,19 @@ erDiagram
 
 ### projects
 
-`id`, `owner_id`, `name`, `category`, `status`, `autonomy`, `budget_eur`, `currency`, `created_at`, `updated_at`.
+`id`, `owner_id`, `team_id`, `name`, `category`, `status`, `autonomy`, `budget_eur`, `currency`, `created_at`, `updated_at`.
+
+Στο P9 το `category` γίνεται `maintenance` όταν ο χρήστης μετατρέψει το project. Το `repository_bindings.origin` είναι `created`, `connected` ή `uploaded`. Για ZIP που μένει τοπικά, `github_owner` και `github_repo` μένουν κενά και το `remote_url` είναι κενό.
+
+### maintenance_tickets
+
+`id`, `project_id`, `title`, `body`, `kind` (`update`, `upgrade`, `extend`), `status`, `branch`, `plan_summary`, `created_at`, `approved_at`, `completed_at`, `archived_at`.
+
+Καταστάσεις: `draft`, `awaiting_approval`, `running`, `blocked`, `completed`, `archived`. Στο P9 το Mark complete γράφει `completed` και αμέσως `archived`.
+
+### ticket_messages
+
+`id`, `ticket_id`, `role` (`user` ή `agent`), `content`, `created_at`. Προαιρετική συζήτηση με τον Ticket Agent.
 
 `autonomy`: `manual`, `semi_autonomous`, `autonomous`.
 

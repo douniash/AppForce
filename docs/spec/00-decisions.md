@@ -30,6 +30,7 @@
 | D-20 | Κάθε task έχει file ownership. Integrator κλείνει τα παράλληλα branches. |
 | D-21 | Πέντε κοινοί ρόλοι στο MVP: Analyst, Architect, Developer, QA, Reviewer. Επιπλέον Mobile Developer για το προφίλ Flutter. Custom agents υπάρχουν στο registry, χωρίς marketplace. |
 | D-22 | Αναθεώρηση 19 Δεκεμβρίου 2026. Το mobile stack του MVP είναι Flutter (Dart), όχι .NET MAUI. Το sandbox είναι Linux container με καρφιτσωμένο Flutter SDK. Το quality gate είναι `flutter test` και `flutter build apk --debug`. Δεν υπάρχει target Windows. Το προφίλ `mobile-maui` δεν επιλέγεται σε νέα project. |
+| D-23 | Αναθεώρηση 21 Δεκεμβρίου 2026. Το P9 είναι maintenance. Υπάρχον project μπαίνει από GitHub repo ή από ZIP. Μετά το ZIP ο χρήστης διαλέγει τοπικό git ή νέο ιδιωτικό GitHub repo. Το scan δείχνει τεχνολογίες και περιμένει επιβεβαίωση προφίλ. Project που έχει φτιαχτεί εδώ γυρίζει σε maintenance οποτεδήποτε, εκτός αν έχει ενεργό factory run. Τα tickets τρέχουν παράλληλα σε δικά τους branches, μετά από πλάνο και έγκριση. Η παράδοση μένει στο branch του ticket. Το Mark complete αρχειοθετεί το ticket. Δεν ανοίγει PR και δεν κάνει merge στο `develop` σε αυτή τη φάση. |
 
 ## Αναβλήθηκαν
 
@@ -41,7 +42,7 @@
 | W-04 | Κλειδί Anthropic στον τοπικό secret store | Φάση 0. Δεν επικολλάται σε chat ή σε αρχείο του repo |
 | W-05 | Κλειδί OpenAI | Όταν υλοποιηθεί το fallback, όχι για την πρώτη κλήση |
 | W-06 | iOS builds | Όταν υπάρξει Mac runner |
-| W-07 | Temporal, multi-tenant, billing, marketplace, visual workflow designer, Teams/Slack/Telegram | Μεταγενέστερες φάσεις του [15-roadmap.md](15-roadmap.md) |
+| W-07 | Multi-tenant πέρα από μία τοπική ομάδα | Εκτός του τοπικού P8. Billing, marketplace, designer, κανάλια και Vault είναι τοπικά. Το Temporal μένει εκτός όσο φτάνει ο πίνακας jobs. |
 
 ## Γιατί αυτός ο πάροχος
 
