@@ -649,6 +649,12 @@ def _run_ticket_agent_task(db: Session, run: WorkflowRun, task: Task) -> None:
     run.status = "succeeded"
     run.finished_at = _utcnow()
     db.flush()
+    try:
+        from app.services.worktree import ensure_project_repo, release_ticket_worktree
+
+        release_ticket_worktree(ensure_project_repo(db, project), project.id, run.id, task.key)
+    except WorktreeError:
+        pass
     on_task_finished(db, task.id)
 
 

@@ -21,6 +21,8 @@ from app.models.tables import (
     Job,
     MemoryItem,
     Notification,
+    NotificationInvestigation,
+    NotificationMessage,
     Project,
     ProjectProfile,
     RepositoryBinding,
@@ -255,6 +257,10 @@ def _delete_project_rows(db: Session, project_id: str) -> None:
         db.execute(delete(RequirementItem).where(RequirementItem.version_id.in_(version_ids)))
         db.execute(delete(RequirementMessage).where(RequirementMessage.version_id.in_(version_ids)))
         db.execute(delete(RequirementVersion).where(RequirementVersion.id.in_(version_ids)))
+    notification_ids = list(db.scalars(select(Notification.id).where(Notification.project_id == project_id)).all())
+    if notification_ids:
+        db.execute(delete(NotificationMessage).where(NotificationMessage.notification_id.in_(notification_ids)))
+        db.execute(delete(NotificationInvestigation).where(NotificationInvestigation.notification_id.in_(notification_ids)))
     db.execute(delete(Notification).where(Notification.project_id == project_id))
     db.execute(delete(MemoryItem).where(MemoryItem.scope == "project", MemoryItem.scope_id == project_id))
     db.execute(delete(UsageRecord).where(UsageRecord.project_id == project_id))

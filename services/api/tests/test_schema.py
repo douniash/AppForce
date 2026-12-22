@@ -9,7 +9,7 @@ from tests.conftest import reset_test_schema, truncate_and_seed
 def test_empty_database_reaches_migration_head(client):
     with engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    assert version == "0011_ticket_agent"
+    assert version == "0013_notification_process"
     tables = set(inspect(engine).get_table_names())
     assert "tasks" in tables
     assert "projects" in tables
@@ -25,6 +25,12 @@ def test_empty_database_reaches_migration_head(client):
     assert "marketplace_installs" in tables
     assert "maintenance_tickets" in tables
     assert "ticket_messages" in tables
+    assert "notification_messages" in tables
+    assert "notification_investigations" in tables
+    investigation_columns = {column["name"] for column in inspect(engine).get_columns("notification_investigations")}
+    assert "steps" in investigation_columns
+    assert "questions" in investigation_columns
+    assert "cursor_agent_id" not in investigation_columns
     project_columns = {column["name"] for column in inspect(engine).get_columns("projects")}
     assert "team_id" in project_columns
     columns = {column["name"] for column in inspect(engine).get_columns("repository_bindings")}
@@ -56,7 +62,7 @@ def test_existing_database_is_stamped_without_losing_rows(client):
         db.close()
     with engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    assert version == "0011_ticket_agent"
+    assert version == "0013_notification_process"
 
     reset_test_schema()
     upgrade_schema()

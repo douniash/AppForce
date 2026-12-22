@@ -17,11 +17,13 @@ export function Topbar() {
   const [query, setQuery] = useState("");
   const [unread, setUnread] = useState(0);
   const [account, setAccount] = useState<string>("");
+  const [menuOpen, setMenuOpen] = useState(false);
   const crumbs = breadcrumbFor(pathname);
   const help = useHelp();
   const theme = useThemeToggle();
 
   useEffect(() => {
+    setMenuOpen(false);
     void apiGet<Notification[]>("/notifications")
       .then((rows) => setUnread(rows.filter((row) => !row.read_at).length))
       .catch(() => setUnread(0));
@@ -29,6 +31,23 @@ export function Topbar() {
       .then((status) => setAccount(status.display_name || status.email || ""))
       .catch(() => setAccount(""));
   }, [pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest(".topbar-account")) setMenuOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
 
   async function onSignOut() {
     await apiPost("/auth/logout");
@@ -85,10 +104,25 @@ export function Topbar() {
         </button>
       </div>
       <div className="topbar-account">
-        {account ? <span className="muted">{account}</span> : null}
-        <button type="button" className="btn-ghost" onClick={() => void onSignOut()}>
-          Sign out
+        <button
+          type="button"
+          className="btn-ghost topbar-user"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          {account || "Account"}
         </button>
+        {menuOpen && (
+          <div className="topbar-menu" role="menu">
+            <Link href="/account" role="menuitem" onClick={() => setMenuOpen(false)}>
+              Account settings
+            </Link>
+            <button type="button" role="menuitem" onClick={() => void onSignOut()}>
+              Sign out
+            </button>
+          </div>
+        )}
       </div>
     </header>
   );

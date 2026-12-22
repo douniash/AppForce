@@ -79,6 +79,91 @@ def worktree_path(project_id: str, run_id: str, name: str) -> Path:
     return WORKTREES_ROOT / project_id / run_id / name
 
 
+def list_worktrees(repo: Path) -> list[tuple[Path, str | None]]:
+    result = subprocess.run(
+        ["git", "worktree", "list", "--porcelain"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "git worktree list failed").strip()
+        raise WorktreeError(detail[:500])
+    holders: list[tuple[Path, str | None]] = []
+    current: Path | None = None
+    branch: str | None = None
+    for line in (result.stdout or "").splitlines():
+        if line.startswith("worktree "):
+            if current is not None:
+                holders.append((current, branch))
+            current = Path(line.split(" ", 1)[1])
+            branch = None
+        elif line.startswith("branch refs/heads/"):
+            branch = line.split("refs/heads/", 1)[1]
+        elif line == "detached":
+            branch = None
+    if current is not None:
+        holders.append((current, branch))
+    return holders
+
+
+def release_clean_worktree(repo: Path, path: Path) -> None:
+    if not path.exists():
+        return
+    if changed_files(path):
+        raise WorktreeError("Worktree has uncommitted changes: " + str(path))
+    result = subprocess.run(
+        ["git", "worktree", "remove", str(path)],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "git worktree remove failed").strip()
+        raise WorktreeError(detail[:500])
+    subprocess.run(
+        ["git", "worktree", "prune"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+def release_branch_checkout(repo: Path, branch: str, *, keep: Path | None = None) -> None:
+    keep_resolved = keep.resolve() if keep is not None else None
+    for path, checked_out in list_worktrees(repo):
+        if checked_out != branch:
+            continue
+        if keep_resolved is not None and path.resolve() == keep_resolved:
+            continue
+        release_clean_worktree(repo, path)
+
+
+def prepare_ticket_worktree(repo: Path, project_id: str, run_id: str, task_key: str, branch: str) -> Path:
+    path = worktree_path(project_id, run_id, task_key)
+    if path.is_dir() and (path / ".git").exists():
+        return path
+    release_branch_checkout(repo, branch, keep=path)
+    if not _branch_exists(repo, branch):
+        _git(repo, ["branch", branch, "develop"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _git(repo, ["worktree", "add", str(path), branch])
+    return path
+
+
+def release_ticket_worktree(repo: Path, project_id: str, run_id: str, task_key: str) -> None:
+    path = worktree_path(project_id, run_id, task_key)
+    if not path.exists():
+        return
+    release_clean_worktree(repo, path)
+
+
 def _git(cwd: Path, args: list[str]) -> str:
     result = subprocess.run(
         ["git", *args],
@@ -224,9 +309,19 @@ def prepare_task_worktree(db: Session, project: Project, run: WorkflowRun, task:
 
 
 def changed_files(worktree: Path) -> list[str]:
-    output = _git(worktree, ["status", "--porcelain", "--untracked-files=all"])
+    result = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=all"],
+        cwd=worktree,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "git status failed").strip()
+        raise WorktreeError(detail[:1500])
     files: list[str] = []
-    for line in output.splitlines():
+    for line in (result.stdout or "").splitlines():
         if len(line) < 4:
             continue
         rel = line[3:].strip().replace("\\", "/")

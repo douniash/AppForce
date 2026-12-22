@@ -19,6 +19,10 @@ export const NAV_FOOTER = navItems.footer as NavItem[];
 export function breadcrumbFor(pathname: string): string[] {
   if (pathname === "/") return ["Dashboard"];
   if (pathname.startsWith("/projects/") && pathname !== "/projects") return ["Projects", "Project"];
+  if (pathname === "/account") return ["Account settings"];
+  if (pathname.startsWith("/settings/agents")) return ["Settings", "AI Agents"];
+  if (pathname.startsWith("/settings/models")) return ["Settings", "AI Models"];
+  if (pathname.startsWith("/settings/workflows")) return ["Settings", "Workflows"];
   const match = [...NAV_GROUPS.flatMap((group) => group.items), ...NAV_FOOTER].find(
     (item) => item.href && item.href !== "/" && pathname.startsWith(item.href),
   );

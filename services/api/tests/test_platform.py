@@ -16,6 +16,7 @@ def test_seeded_agents_and_profiles(client):
         "qa",
             "reviewer",
             "ticket_agent",
+            "notification_agent",
             "data_bi",
     }
     developer = next(row for row in agents.json() if row["key"] == "developer")

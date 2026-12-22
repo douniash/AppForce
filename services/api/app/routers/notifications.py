@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models.tables import Notification
 from app.schemas.common import error_dict
+from app.services.gateway import GatewayError
+from app.services.notification_agent import NotificationAgentError, converse, investigation_state
 
 router = APIRouter(tags=["notifications"])
 
@@ -56,3 +58,28 @@ def mark_notification_read(notification_id: str, db: Session = Depends(get_db)) 
         db.commit()
         db.refresh(row)
     return NotificationOut.model_validate(row)
+
+
+class MessageIn(BaseModel):
+    content: str = ""
+
+
+@router.get("/notifications/{notification_id}/messages")
+def notification_messages(notification_id: str, db: Session = Depends(get_db)) -> dict:
+    row = db.get(Notification, notification_id)
+    if not row:
+        raise HTTPException(status_code=404, detail=error_dict("not_found", "Notification not found"))
+    return investigation_state(db, notification_id)
+
+
+@router.post("/notifications/{notification_id}/messages")
+def notification_converse(notification_id: str, body: MessageIn, db: Session = Depends(get_db)) -> dict:
+    row = db.get(Notification, notification_id)
+    if not row:
+        raise HTTPException(status_code=404, detail=error_dict("not_found", "Notification not found"))
+    try:
+        return converse(db, row, body.content)
+    except NotificationAgentError as exc:
+        raise HTTPException(status_code=503, detail=error_dict(exc.code, exc.message)) from exc
+    except GatewayError as exc:
+        raise HTTPException(status_code=503, detail=error_dict(exc.code, exc.message)) from exc

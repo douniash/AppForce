@@ -54,8 +54,9 @@ const HELP: Record<string, PageHelpContent> = {
       "Talk to the ticket agent when the ticket needs a decision. The conversation opens on the right of the ticket editor, in its own panel. Maximize opens it in a large popup.",
       "After approval, the ticket agent applies the change on the ticket branch.",
       "Mark a finished ticket complete.",
-      "The live site link appears next to the project name only when the site is ready to open in a browser.",
+      "The live site link appears next to the project name only when the site is ready to open in a browser. Stop turns the running site off.",
       "The new ticket form is open until a ticket is selected. Tickets stay on the left and open when a ticket is still open.",
+      "Completed tickets stay in a collapsed panel under the open tickets.",
     ],
   },
   "/approvals": {
@@ -126,6 +127,7 @@ const HELP: Record<string, PageHelpContent> = {
     purpose: "This page lists in-app notices and optional external channels for the same events.",
     actions: [
       "Read today's summary and mark a notice as read.",
+      "Investigate opens the notification agent on the right, with its process and questions.",
       "Add a webhook, Slack, Teams, or Telegram URL that you already have.",
       "Send a test to a channel or remove it.",
     ],
@@ -159,11 +161,20 @@ const HELP: Record<string, PageHelpContent> = {
   },
   "/settings": {
     title: "Settings",
-    purpose: "This page holds platform status, your password, two-factor authentication, and public API tokens.",
+    purpose: "This page shows the platform status and the public API tokens. AI Agents, AI Models, and Workflows open from the settings menu.",
     actions: [
-      "Check database, Docker, and GitHub status.",
-      "Change your password or turn TOTP on with a QR code.",
+      "Read Overall for the owner, database, Docker, and GitHub status.",
+      "Open AI Agents, AI Models, or Workflows from the settings menu.",
       "Create or revoke a personal API token for /v1.",
+    ],
+  },
+  "/account": {
+    title: "Account settings",
+    purpose: "This page changes your password and two-factor authentication.",
+    actions: [
+      "Change your password.",
+      "Turn TOTP on with a QR code, or turn it off.",
+      "Store the recovery codes when two-factor authentication is enabled.",
     ],
   },
   "/login": {
@@ -184,6 +195,9 @@ export function helpFor(pathname: string): PageHelpContent {
   if (pathname.startsWith("/maintenance/") && pathname !== "/maintenance") {
     return HELP["/maintenance/detail"];
   }
+  if (pathname.startsWith("/settings/agents")) return HELP["/agents"];
+  if (pathname.startsWith("/settings/models")) return HELP["/models"];
+  if (pathname.startsWith("/settings/workflows")) return HELP["/workflows"];
   return HELP[pathname] ?? {
     title: "AppForge AI",
     purpose: "This workspace plans, builds, and reviews applications with agents.",

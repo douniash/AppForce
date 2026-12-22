@@ -522,6 +522,29 @@ class TicketMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class NotificationInvestigation(Base):
+    __tablename__ = "notification_investigations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    notification_id: Mapped[str] = mapped_column(ForeignKey("notifications.id"), nullable=False, unique=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="idle")
+    steps: Mapped[list] = mapped_column(JSON, default=list)
+    questions: Mapped[list] = mapped_column(JSON, default=list)
+    pending_files: Mapped[list] = mapped_column(JSON, default=list)
+    resolution: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class NotificationMessage(Base):
+    __tablename__ = "notification_messages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    notification_id: Mapped[str] = mapped_column(ForeignKey("notifications.id"), nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Notification(Base):
     __tablename__ = "notifications"
 

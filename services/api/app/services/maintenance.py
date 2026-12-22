@@ -395,6 +395,7 @@ def project_detail(db: Session, project: Project) -> dict:
             "needs_storage_choice": bool(binding and binding.origin == "uploaded" and not binding.storage_choice),
         },
         "tickets": [_ticket_out(row) for row in tickets if row.status != "archived"],
+        "completed_tickets": [_ticket_out(row) for row in tickets if row.status == "archived"],
     }
 
 

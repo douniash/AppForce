@@ -21,20 +21,25 @@ test("existing routes stay reachable from the shell", () => {
     "/projects",
     "/maintenance",
     "/approvals",
-    "/agents",
-    "/models",
     "/events",
     "/notifications",
     "/settings",
     "/team",
     "/knowledge",
-    "/workflows",
     "/marketplace",
     "/billing",
     "/vault",
   ]) {
     assert.ok(hrefs.includes(href), href);
   }
+  assert.equal(hrefs.includes("/agents"), false);
+  assert.equal(hrefs.includes("/models"), false);
+  assert.equal(hrefs.includes("/workflows"), false);
+  const settingsNav = readFileSync(join(root, "app", "settings", "layout.tsx"), "utf8");
+  assert.match(settingsNav, /\/settings\/agents/);
+  assert.match(settingsNav, /\/settings\/models/);
+  assert.match(settingsNav, /\/settings\/workflows/);
+  assert.match(settingsNav, /Overall/);
 });
 
 test("screens that are not built yet stay disabled with a reason", () => {

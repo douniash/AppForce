@@ -23,6 +23,7 @@ type Detail = {
   scan: { profiles?: string[]; languages?: string[]; unknown?: string[]; manifests?: string[] } | null;
   repository: { origin: string | null; github_owner: string | null; github_repo: string | null; needs_storage_choice: boolean };
   tickets: Ticket[];
+  completed_tickets?: Ticket[];
 };
 type Source = { branch: string; base: string; files: string[]; commits: { sha: string; subject: string }[]; diff: string };
 type ChatMessage = { id: string; role: string; content: string };
@@ -33,6 +34,7 @@ const STATUS_LABEL: Record<string, string> = {
   awaiting_approval: "Waiting for approval",
   running: "Running",
   blocked: "Blocked",
+  archived: "Completed",
 };
 
 export function MaintenancePanel({ projectId }: { projectId: string }) {
@@ -66,7 +68,10 @@ export function MaintenancePanel({ projectId }: { projectId: string }) {
     void load().catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load project"));
   }, [load]);
 
-  const selected = detail?.tickets.find((ticket) => ticket.id === selectedId) ?? null;
+  const selected =
+    detail?.tickets.find((ticket) => ticket.id === selectedId) ??
+    detail?.completed_tickets?.find((ticket) => ticket.id === selectedId) ??
+    null;
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
@@ -196,27 +201,46 @@ export function MaintenancePanel({ projectId }: { projectId: string }) {
       )}
 
       <div className="maint-work">
-        <details
-          className="card maint-ticket-drawer"
-          open={ticketsOpen}
-          onToggle={(event) => setTicketsOpen(event.currentTarget.open)}
-        >
-          <summary>Tickets</summary>
-          {detail && detail.tickets.length === 0 && <p className="muted">No open tickets.</p>}
-          <div className="maint-ticket-list">
-            {detail?.tickets.map((ticket) => (
-              <button
-                key={ticket.id}
-                type="button"
-                className={`maint-ticket${ticket.id === selectedId ? " is-selected" : ""}`}
-                onClick={() => openTicketPanel(ticket)}
-              >
-                <strong>{ticket.title}</strong>
-                <span className={`chip chip-soft${ticket.status === "running" ? " is-running" : ""}`}>{STATUS_LABEL[ticket.status] ?? ticket.status}</span>
-              </button>
-            ))}
-          </div>
-        </details>
+        <div className="maint-ticket-column">
+          <details
+            className="card maint-ticket-drawer"
+            open={ticketsOpen}
+            onToggle={(event) => setTicketsOpen(event.currentTarget.open)}
+          >
+            <summary>Tickets</summary>
+            {detail && detail.tickets.length === 0 && <p className="muted">No open tickets.</p>}
+            <div className="maint-ticket-list">
+              {detail?.tickets.map((ticket) => (
+                <button
+                  key={ticket.id}
+                  type="button"
+                  className={`maint-ticket${ticket.id === selectedId ? " is-selected" : ""}`}
+                  onClick={() => openTicketPanel(ticket)}
+                >
+                  <strong>{ticket.title}</strong>
+                  <span className={`chip chip-soft${ticket.status === "running" ? " is-running" : ""}`}>{STATUS_LABEL[ticket.status] ?? ticket.status}</span>
+                </button>
+              ))}
+            </div>
+          </details>
+          <details className="card maint-ticket-drawer maint-completed-drawer">
+            <summary>Completed tickets</summary>
+            {detail && (detail.completed_tickets?.length ?? 0) === 0 && <p className="muted">No completed tickets.</p>}
+            <div className="maint-ticket-list">
+              {detail?.completed_tickets?.map((ticket) => (
+                <button
+                  key={ticket.id}
+                  type="button"
+                  className={`maint-ticket${ticket.id === selectedId ? " is-selected" : ""}`}
+                  onClick={() => openTicketPanel(ticket)}
+                >
+                  <strong>{ticket.title}</strong>
+                  <span className="chip chip-soft">{STATUS_LABEL[ticket.status] ?? ticket.status}</span>
+                </button>
+              ))}
+            </div>
+          </details>
+        </div>
         {selected ? (
           <div className={`maint-edit${chatOpen && !chatMaximized ? " is-chatting" : ""}`}>
           <section className="card maint-ticket-edit">

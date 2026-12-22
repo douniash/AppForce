@@ -12,6 +12,8 @@ from app.models.tables import (
     AuthRecoveryCode,
     AuthSession,
     Notification,
+    NotificationInvestigation,
+    NotificationMessage,
     Project,
     Team,
     TeamMember,
@@ -117,6 +119,12 @@ def remove_member(db: Session, actor: User, member_id: str) -> None:
     if user is not None and owner is not None:
         for project in db.scalars(select(Project).where(Project.owner_id == user.id)):
             project.owner_id = owner.id
+        notification_ids = list(db.scalars(select(Notification.id).where(Notification.user_id == user.id)).all())
+        if notification_ids:
+            db.execute(delete(NotificationMessage).where(NotificationMessage.notification_id.in_(notification_ids)))
+            db.execute(
+                delete(NotificationInvestigation).where(NotificationInvestigation.notification_id.in_(notification_ids))
+            )
         db.execute(delete(Notification).where(Notification.user_id == user.id))
         db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
         db.execute(delete(AuthChallenge).where(AuthChallenge.user_id == user.id))

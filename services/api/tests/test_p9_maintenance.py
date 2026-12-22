@@ -79,6 +79,7 @@ def test_zip_upload_scan_ticket_and_complete(client):
     assert done.json()["status"] == "archived"
     detail = client.get(f"/maintenance/{project_id}")
     assert all(row["id"] != first.json()["id"] for row in detail.json()["tickets"])
+    assert any(row["id"] == first.json()["id"] for row in detail.json()["completed_tickets"])
 
 
 def test_ticket_agent_conversation_is_optional(client, monkeypatch):

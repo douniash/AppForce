@@ -13,9 +13,6 @@
         { "id": "projects", "label": "Projects", "href": "/projects" },
         { "id": "maintenance", "label": "Maintenance", "href": "/maintenance" },
         { "id": "approvals", "label": "Approvals", "href": "/approvals", "badge": true },
-        { "id": "agents", "label": "AI Agents", "href": "/agents" },
-        { "id": "models", "label": "AI Models", "href": "/models" },
-        { "id": "workflows", "label": "Workflows", "href": "/workflows" },
         { "id": "marketplace", "label": "Marketplace", "href": "/marketplace" },
         {
           "id": "playground",

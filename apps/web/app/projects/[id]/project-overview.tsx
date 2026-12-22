@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Tag } from "@carbon/react";
 import { FlowSteps } from "@/components/FlowSteps";
-import { apiGet, apiPost } from "@/lib/api";
+import { apiDelete, apiGet, apiPost } from "@/lib/api";
 import { buildProjectSteps, maintenanceProjectSteps } from "@/lib/project-steps.mjs";
 
 type Project = {
@@ -81,6 +81,15 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
     maintenance?.tickets.find((ticket) => ticket.branch && (ticket.status === "running" || ticket.status === "blocked"))?.branch ||
     "develop";
 
+  async function stopLiveSite() {
+    setPreviewBusy(true);
+    try {
+      setPreview(await apiDelete<Preview>(`/maintenance/${projectId}/preview`));
+    } finally {
+      setPreviewBusy(false);
+    }
+  }
+
   async function openLiveSite() {
     if (siteUp && preview?.url) {
       window.open(preview.url, "_blank", "noopener,noreferrer");
@@ -102,16 +111,23 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
         <p className="muted">Project</p>
         <div className="project-name-row">
           <h2>{project?.name ?? "Project"}</h2>
-          {siteUp && preview?.url ? (
-            <a className="project-live-link" href={preview.url} target="_blank" rel="noreferrer">
-              <span className="live-light is-up" role="status" aria-label="Live site is running" />
-              Live site
-            </a>
-          ) : siteReady ? (
-            <button type="button" disabled={previewBusy} onClick={() => void openLiveSite()}>
-              Open live site
-            </button>
-          ) : null}
+          <div className="project-live-actions">
+            {siteUp && preview?.url ? (
+              <a className="project-live-link" href={preview.url} target="_blank" rel="noreferrer">
+                <span className="live-light is-up" role="status" aria-label="Live site is running" />
+                Live site
+              </a>
+            ) : siteReady ? (
+              <button type="button" disabled={previewBusy} onClick={() => void openLiveSite()}>
+                Open live site
+              </button>
+            ) : null}
+            {preview?.status === "running" ? (
+              <button type="button" className="secondary" disabled={previewBusy} onClick={() => void stopLiveSite()}>
+                Stop
+              </button>
+            ) : null}
+          </div>
         </div>
         <div className="maint-meta">
           <Tag type={project?.status === "running" ? "green" : "blue"} className={project?.status === "running" ? "is-running" : undefined}>

@@ -1259,6 +1259,108 @@ button.submit-plan {
   border-color: rgba(251, 191, 36, 0.45);
 }
 
+.notification-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  align-items: stretch;
+  min-height: calc(100vh - 16rem);
+}
+
+.notification-pane,
+.notification-chat {
+  min-height: 32rem;
+  max-height: calc(100vh - 12rem);
+  overflow: auto;
+}
+
+.notification-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.65rem;
+  margin-top: 0.75rem;
+}
+
+.notification-list .is-selected {
+  border-color: var(--accent);
+}
+
+.notification-chat {
+  position: sticky;
+  top: 1rem;
+}
+
+.notification-process,
+.notification-questions,
+.notification-resolution {
+  margin-top: 0.85rem;
+}
+
+.notification-process h4,
+.notification-questions h4,
+.notification-resolution h4 {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+}
+
+.notification-process ol,
+.notification-questions ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.notification-process li,
+.notification-questions li,
+.notification-resolution {
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.notification-process li strong {
+  display: block;
+  margin-bottom: 0.25rem;
+}
+
+.notification-process li.is-waiting {
+  border-color: var(--accent);
+}
+
+.notification-process li.is-waiting strong {
+  color: var(--accent);
+}
+
+.agent-readable p {
+  margin: 0 0 0.45rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agent-readable p:last-child {
+  margin-bottom: 0;
+}
+
+.notification-chat .chat-bubble {
+  max-width: 100%;
+}
+
+.notification-chat .chat-bubble p,
+.notification-chat .agent-readable p {
+  margin: 0.35rem 0 0;
+}
+
+@media (max-width: 1100px) {
+  .notification-split {
+    grid-template-columns: 1fr;
+  }
+}
+
 .task-open {
   width: 100%;
   background: transparent;
@@ -1779,9 +1881,85 @@ tr.row-attention td {
 }
 
 .topbar-account {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 0.65rem;
+}
+
+.topbar-user {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-menu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  z-index: 20;
+  min-width: 12rem;
+  display: grid;
+  padding: 0.35rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+}
+
+.topbar-menu a,
+.topbar-menu button {
+  display: block;
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.topbar-menu a:hover,
+.topbar-menu button:hover {
+  background: var(--bg);
+}
+
+.settings-view {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+}
+
+.settings-nav a {
+  padding: 0.65rem 0.75rem;
+  color: var(--text);
+  text-decoration: none;
+  border-left: 3px solid transparent;
+}
+
+.settings-nav a.active {
+  border-left-color: var(--accent);
+  background: var(--bg-elevated);
+  font-weight: 600;
+}
+
+@media (max-width: 1100px) {
+  .settings-view {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-nav {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
 }
 
 .topbar-account .btn-ghost {
@@ -2812,6 +2990,17 @@ tr.row-attention td {
 
 .project-name-row h2 {
   margin: 0;
+}
+
+.project-live-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.maint-ticket-column {
+  display: grid;
+  gap: 0.75rem;
 }
 
 .project-live-link {

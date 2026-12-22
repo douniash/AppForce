@@ -1,9 +1,17 @@
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from app.db import SessionLocal
 from app.models.tables import Project, RepositoryBinding
-from app.services.worktree import ensure_project_repo
+from app.services.worktree import (
+    WorktreeError,
+    changed_files,
+    ensure_project_repo,
+    prepare_ticket_worktree,
+    release_ticket_worktree,
+)
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -68,3 +76,69 @@ def test_ensure_project_repo_creates_develop_on_empty_remote(client, tmp_path, m
     assert "refs/heads/develop" in heads.stdout
     assert "refs/heads/main" not in heads.stdout
     assert "refs/heads/master" not in heads.stdout
+
+
+def _commit_repo(repo: Path) -> None:
+    subprocess.run(["git", "init", "-b", "develop", str(repo)], check=True, capture_output=True)
+    (repo / "README").write_text("hello\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "README"], check=True, capture_output=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=AppForge",
+            "-c",
+            "user.email=noreply@example.com",
+            "commit",
+            "-m",
+            "start",
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_finished_ticket_checkout_is_released_and_the_branch_stays(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _commit_repo(repo)
+    old = tmp_path / "worktrees" / "project" / "old-run" / "ticket_apply"
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "-b", "ticket/demo", str(old), "develop"],
+        check=True,
+        capture_output=True,
+    )
+    monkeypatch.setattr("app.services.worktree.WORKTREES_ROOT", tmp_path / "worktrees")
+    path = prepare_ticket_worktree(repo, "project", "new-run", "ticket_apply", "ticket/demo")
+    assert path.is_dir()
+    assert not old.exists()
+    release_ticket_worktree(repo, "project", "new-run", "ticket_apply")
+    assert not path.exists()
+    assert "refs/heads/ticket/demo" in _git(repo, "show-ref", "--heads")
+
+
+def test_changed_files_keeps_the_first_path_character(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _commit_repo(repo)
+    (repo / "README").write_text("changed\n", encoding="utf-8")
+    assert changed_files(repo) == ["README"]
+
+
+def test_dirty_ticket_checkout_is_not_removed(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _commit_repo(repo)
+    old = tmp_path / "worktrees" / "project" / "old-run" / "ticket_apply"
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "-b", "ticket/demo", str(old), "develop"],
+        check=True,
+        capture_output=True,
+    )
+    (old / "README").write_text("unsaved\n", encoding="utf-8")
+    monkeypatch.setattr("app.services.worktree.WORKTREES_ROOT", tmp_path / "worktrees")
+    with pytest.raises(WorktreeError, match="uncommitted"):
+        prepare_ticket_worktree(repo, "project", "new-run", "ticket_apply", "ticket/demo")
+    assert old.exists()

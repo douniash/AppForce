@@ -1,6 +1,4 @@
 import { apiGet } from "@/lib/api-server";
-import { PasswordForm } from "./password-form";
-import { TwoFactorForm } from "./two-factor-form";
 import { ApiTokensForm } from "./api-tokens-form";
 
 type PlatformStatus = {
@@ -23,10 +21,11 @@ export default async function SettingsPage() {
 
   return (
     <>
-      <h2>Settings</h2>
+      <h2>Overall</h2>
       {error && <p className="error">{error}</p>}
       {status && (
         <div className="card">
+          <h3>Platform status</h3>
           <table>
             <tbody>
               <tr>
@@ -65,8 +64,6 @@ export default async function SettingsPage() {
           </p>
         </div>
       )}
-      <PasswordForm />
-      <TwoFactorForm />
       <ApiTokensForm />
     </>
   );

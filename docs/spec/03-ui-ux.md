@@ -14,10 +14,10 @@
 
 **AI Development**
 
-- Agent Registry
+- Agent Registry, μέσα στο Settings
 - Runs
-- Workflow Templates (ανάγνωση των έτοιμων templates)
-- AI Models
+- Workflow Templates, μέσα στο Settings
+- AI Models, μέσα στο Settings
 - Knowledge Base (απενεργοποιημένο μέχρι P5)
 - Tools (απενεργοποιημένο μέχρι να υπάρχει tool registry πέρα από τα ενσωματωμένα)
 
@@ -120,7 +120,7 @@
 
 ## 3.12 Settings
 
-Διαδρομή δεδομένων PostgreSQL, όριο μήνα, λογαριασμός GitHub (email εμφανές, token κρυφό), κατάσταση Docker (reachable ή ο λόγος που δεν είναι). Δημιουργία και ανάκληση προσωπικών API tokens για το `/v1`. Αλλαγή κωδικού ιδιοκτήτη. Ενεργοποίηση και απενεργοποίηση TOTP, με QR για scan από authenticator app και εμφάνιση recovery codes μία φορά. Δεν επιλέγεται πάροχος: Google Authenticator, Microsoft Authenticator και κάθε εφαρμογή TOTP διαβάζουν το ίδιο QR. Έξοδος από τη συνεδρία στο topbar.
+Το Settings ανοίγει με υπομενού: Overall, AI Agents, AI Models, Workflows. Το Overall δείχνει owner, Database, Docker και GitHub, και τα προσωπικά API tokens για το `/v1`. Τα AI Agents, AI Models και Workflows ανοίγουν μέσα σε αυτή την οθόνη. Η αλλαγή κωδικού και το TOTP ανοίγουν από το όνομα χρήστη στο header, σε ξεχωριστή οθόνη Account settings. Το TOTP δείχνει QR για scan από authenticator app και εμφανίζει recovery codes μία φορά. Δεν επιλέγεται πάροχος: Google Authenticator, Microsoft Authenticator και κάθε εφαρμογή TOTP διαβάζουν το ίδιο QR. Η έξοδος από τη συνεδρία μένει στο ίδιο μενού του ονόματος.
 
 ## 3.12a Sign in
 
@@ -128,7 +128,7 @@
 
 ## 3.13 Οθόνες P8
 
-- Notifications: εξωτερικά κανάλια με URL που δίνει ο χρήστης.
+- Notifications: εξωτερικά κανάλια με URL που δίνει ο χρήστης. Η λίστα και το chat χωρίζονται 50%-50%. Το Investigate ανοίγει δεξιά τον notification agent, με τη διαδικασία και τις ερωτήσεις που χρειάζεται για να λύσει την ειδοποίηση.
 - Billing: μηνιαία χρήση AI σε EUR, draft/issue/paid ως τοπική λογιστική.
 - Marketplace: τοπικός κατάλογος, εγκατάσταση στο registry.
 - Workflows: κάρτες κόμβων ανά εξάρτηση. Clone για επεξεργασία.
@@ -151,7 +151,8 @@
 - Ticket σε draft μέχρι πλάνο και έγκριση.
 - Μετά την έγκριση ο Ticket Agent κάνει την αλλαγή. Το κουμπί Talk to agent ανοίγει προαιρετική συζήτηση.
 - Source control: αρχεία, commits, branch, diff απέναντι στο `develop`.
-- Mark complete αρχειοθετεί το ticket.
+- Mark complete αρχειοθετεί το ticket. Τα ολοκληρωμένα tickets μένουν σε χωριστό panel κάτω από τα ανοιχτά, και το panel είναι κλειστό.
+- Όταν το live site τρέχει, δίπλα στον σύνδεσμο υπάρχει κουμπί Stop.
 - Από το maintenance project ανοίγει το live site στο `127.0.0.1`, από το `develop` ή από branch ticket. Δίπλα στο Live site, πράσινο φως που αναβοσβήνει σημαίνει ότι το site απαντά. Κόκκινο φως σημαίνει ότι είναι κάτω.
 
 Κάθε σελίδα έχει Help με το τι κάνει και σε τι χρησιμεύει.

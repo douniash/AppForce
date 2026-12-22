@@ -55,6 +55,8 @@ def truncate_and_seed() -> None:
         "jobs",
         "usage_records",
         "memory_items",
+        "notification_messages",
+        "notification_investigations",
         "notifications",
         "notification_channels",
         "billing_invoice_lines",

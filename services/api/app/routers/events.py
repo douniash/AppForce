@@ -414,6 +414,7 @@ def rerun_task(task_id: str, db: Session = Depends(get_db)) -> RerunOut:
     previous = task.status
     task.status = "ready"
     task.finished_at = None
+    task.started_at = None
     task.retry_count = (task.retry_count or 0) + 1
     _reset_downstream(db, task.id)
     run.status = "running"

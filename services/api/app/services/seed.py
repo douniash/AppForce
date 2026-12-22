@@ -103,6 +103,15 @@ AGENT_ROWS = [
         "declared_ownership",
         ["implementation"],
     ),
+    (
+        "notification_agent",
+        "Notification Agent",
+        "planner",
+        1.5,
+        15,
+        "declared_ownership",
+        ["implementation"],
+    ),
     ("data_bi", "Data / BI", "planner", 1.5, 15, "none", []),
 ]
 
@@ -117,6 +126,7 @@ def _agent_tools(key: str) -> list[str]:
         "qa": ["write_files", "run_sandbox", "write_artifact"],
         "reviewer": ["write_artifact"],
         "ticket_agent": ["git_worktree", "write_files"],
+        "notification_agent": ["write_files"],
         "data_bi": [],
     }
     return common + mapping.get(key, [])
@@ -148,6 +158,12 @@ def _prompt_for(key: str, role: str) -> str:
             + " Carry out the maintenance ticket on its own branch. "
             + "Ask the user only when the ticket cannot be done safely without an answer. "
             + "Conversation is optional."
+        )
+    if key == "notification_agent":
+        return (
+            base
+            + " Investigate a recorded notification, show the process, "
+            + "and ask only the questions required to solve it."
         )
     if key == "data_bi":
         return base + " Reserved for Fabric phase."

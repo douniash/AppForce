@@ -18,7 +18,8 @@ from app.services.worktree import (
     WorktreeError,
     commit_task,
     ensure_project_repo,
-    worktree_path,
+    prepare_ticket_worktree,
+    release_ticket_worktree,
 )
 
 SKIP_DIRS = {".git", "node_modules", ".next", "__pycache__", ".dart_tool", "dist", "build"}
@@ -83,10 +84,7 @@ def apply_ticket(db: Session, project: Project, ticket: MaintenanceTicket, task:
     repo = ensure_project_repo(db, project)
     if not is_project_checkout(repo):
         raise WorktreeError("The local repository checkout is missing")
-    path = worktree_path(project.id, task.run_id, task.key)
-    if not path.is_dir():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _git(repo, ["worktree", "add", str(path), ticket.branch])
+    path = prepare_ticket_worktree(repo, project.id, task.run_id, task.key, ticket.branch)
     system = (
         "You are the Ticket Agent for AppForge. "
         "Carry out the maintenance ticket. "
