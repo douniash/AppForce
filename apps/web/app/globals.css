@@ -3152,6 +3152,196 @@ tr.row-attention td {
   border-color: #42be65;
 }
 
+.source-browser,
+.project-commits {
+  margin-top: 1.25rem;
+}
+
+.source-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.source-split {
+  display: grid;
+  grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
+  gap: 0.75rem;
+  min-height: 18rem;
+}
+
+.source-files,
+.source-preview pre {
+  margin: 0;
+  max-height: 28rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+.source-files {
+  list-style: none;
+  padding: 0.35rem;
+}
+
+.source-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 0.85rem;
+}
+
+.source-files > .source-tree {
+  padding-left: 0;
+}
+
+.source-tree summary {
+  cursor: pointer;
+  padding: 0.25rem 0.2rem;
+}
+
+.source-changed {
+  display: inline-block;
+  margin-left: 0.35rem;
+  color: #da1e28;
+  font-weight: 700;
+}
+
+.repository-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  min-height: 16rem;
+  margin: 1rem 0;
+  padding: 2rem 1.5rem;
+  border: 2px solid var(--accent);
+  background: #edf5ff;
+  color: #161616;
+  text-align: center;
+}
+
+.repository-loading strong {
+  font-size: 1.35rem;
+}
+
+.repository-loading p {
+  margin: 0;
+  max-width: 24rem;
+}
+
+.repository-loading.is-compact {
+  min-height: 10rem;
+  margin: 0;
+}
+
+.repository-spinner {
+  width: 3.25rem;
+  height: 3.25rem;
+  border: 5px solid #a6c8ff;
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: repository-spin 0.7s linear infinite;
+}
+
+:root[data-carbon-theme="g100"] .repository-loading {
+  background: #002d9c;
+  color: #f4f4f4;
+  border-color: #78a9ff;
+}
+
+@keyframes repository-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .repository-spinner {
+    animation: none;
+  }
+}
+
+.source-files button {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  padding: 0.35rem 0.45rem;
+}
+
+.source-files button.is-selected {
+  background: var(--cds-layer-selected, rgba(15, 98, 254, 0.12));
+}
+
+.source-preview pre {
+  padding: 0.75rem;
+  white-space: pre-wrap;
+  font-size: 0.82rem;
+}
+
+.source-legend {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.source-legend span,
+.source-files button.is-added,
+.source-files button.is-edited,
+.source-line.is-added,
+.source-line.is-edited {
+  background: #defbe6;
+  color: #0e6027;
+}
+
+.source-legend span,
+.source-files button.is-removed,
+.source-line.is-removed {
+  background: #fff1f1;
+  color: #a2191f;
+}
+
+.source-legend span {
+  padding: 0.15rem 0.4rem;
+}
+
+.source-lines {
+  display: flex;
+  flex-direction: column;
+}
+
+.source-line {
+  display: block;
+  padding: 0 0.25rem;
+}
+
+:root[data-carbon-theme="g100"] .source-legend span.is-added,
+:root[data-carbon-theme="g100"] .source-legend span.is-edited,
+:root[data-carbon-theme="g100"] .source-files button.is-added,
+:root[data-carbon-theme="g100"] .source-files button.is-edited,
+:root[data-carbon-theme="g100"] .source-line.is-added,
+:root[data-carbon-theme="g100"] .source-line.is-edited {
+  background: #044317;
+  color: #6fdc8c;
+}
+
+:root[data-carbon-theme="g100"] .source-legend span.is-removed,
+:root[data-carbon-theme="g100"] .source-files button.is-removed,
+:root[data-carbon-theme="g100"] .source-line.is-removed {
+  background: #520408;
+  color: #ff8389;
+}
+
+@media (max-width: 800px) {
+  .source-split {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .is-running,
   .status-running,

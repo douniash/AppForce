@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -18,10 +19,15 @@ from app.services.maintenance import (
     list_maintenance,
     maintenance_preview_status,
     plan_ticket,
+    project_archive,
+    project_commits,
     project_detail,
+    project_file,
+    project_source,
     scan_project,
     start_maintenance_preview,
     stop_maintenance_preview,
+    sync_project_branches,
     ticket_source,
     upload_zip,
 )
@@ -106,6 +112,61 @@ async def intake_upload(request: Request, name: str = Query(min_length=1, max_le
 @router.get("/maintenance/{project_id}")
 def get_maintenance_project(project_id: str, db: Session = Depends(get_db)) -> dict:
     return project_detail(db, _project(db, project_id))
+
+
+@router.get("/maintenance/{project_id}/source")
+def get_project_source(project_id: str, branch: str | None = None, db: Session = Depends(get_db)) -> dict:
+    _project(db, project_id)
+    try:
+        return project_source(project_id, branch)
+    except MaintenanceError as exc:
+        _raise(exc)
+
+
+@router.get("/maintenance/{project_id}/source/file")
+def get_project_file(
+    project_id: str,
+    path: str = Query(min_length=1, max_length=400),
+    branch: str | None = None,
+    db: Session = Depends(get_db),
+) -> dict:
+    _project(db, project_id)
+    try:
+        return project_file(project_id, path, branch)
+    except MaintenanceError as exc:
+        _raise(exc)
+
+
+@router.get("/maintenance/{project_id}/source/download")
+def download_project_source(project_id: str, branch: str | None = None, db: Session = Depends(get_db)) -> Response:
+    _project(db, project_id)
+    try:
+        filename, payload = project_archive(project_id, branch)
+    except MaintenanceError as exc:
+        _raise(exc)
+    return Response(
+        content=payload,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/maintenance/{project_id}/commits")
+def get_project_commits(project_id: str, db: Session = Depends(get_db)) -> dict:
+    _project(db, project_id)
+    try:
+        return project_commits(project_id)
+    except MaintenanceError as exc:
+        _raise(exc)
+
+
+@router.post("/maintenance/{project_id}/repository/sync")
+def sync_repository(project_id: str, db: Session = Depends(get_db)) -> dict:
+    project = _project(db, project_id)
+    try:
+        return sync_project_branches(db, project)
+    except MaintenanceError as exc:
+        _raise(exc)
 
 
 @router.get("/maintenance/{project_id}/preview")

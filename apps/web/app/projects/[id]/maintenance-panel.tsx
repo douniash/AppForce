@@ -410,7 +410,7 @@ export function MaintenancePanel({ projectId }: { projectId: string }) {
             <h4>Files</h4>
             {source.files.length === 0 ? <p className="muted">No files listed.</p> : (
               <ul className="maint-plain-list maint-scroll">
-                {source.files.slice(0, 40).map((file) => (
+                {source.files.map((file) => (
                   <li key={file}>{file}</li>
                 ))}
               </ul>

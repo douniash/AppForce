@@ -167,6 +167,18 @@ def test_preview_command_serves_a_web_app_without_next(tmp_path):
     assert "/preview/server.js" in command
 
 
+def test_preview_index_loads_project_styles(tmp_path):
+    from app.services.preview import preview_index_html
+
+    web = tmp_path / "apps" / "web"
+    styles = web / "styles"
+    styles.mkdir(parents=True)
+    (styles / "font.css").write_text("body { font-style: italic; }", encoding="utf-8")
+    html = preview_index_html(web)
+    assert 'href="/styles/font.css"' in html
+    assert "Class schedule" in html
+
+
 def test_critical_scan_blocks_merge(client):
     created = _create(client)
     project_id = created.json()["id"]

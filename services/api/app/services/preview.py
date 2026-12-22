@@ -236,7 +236,7 @@ def start_web_preview(project_id: str, host_root: Path) -> dict:
     if not exe:
         raise RuntimeError("Docker CLI not installed")
     stop_preview(project_id)
-    preview_dir = _write_preview_files(project_id)
+    preview_dir = _write_preview_files(project_id, web)
     api_port = None
     api_root = host_root / "apps" / "api"
     if not (api_root / "main.py").is_file() and (host_root / "main.py").is_file():
@@ -303,13 +303,47 @@ def stop_preview(project_id: str) -> None:
             env=docker_env(),
             check=False,
         )
+    remember_preview_branch(project_id, None)
 
 
-def _write_preview_files(project_id: str) -> Path:
+def preview_index_html(web: Path) -> str:
+    """Fallback page that loads the project's own stylesheets so ticket changes are visible."""
+    links: list[str] = []
+    if web.is_dir():
+        for css in sorted(web.rglob("*.css")):
+            if any(part in {"node_modules", ".git", ".next"} for part in css.parts):
+                continue
+            rel = css.relative_to(web).as_posix()
+            links.append(f'  <link rel="stylesheet" href="/{rel}">')
+    if not links:
+        return _INDEX_HTML
+    injected = "\n".join(links) + "\n</head>"
+    return _INDEX_HTML.replace("</head>", injected, 1)
+
+
+def remember_preview_branch(project_id: str, branch: str | None) -> None:
+    preview_dir = PREVIEW_ROOT / project_id
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    marker = preview_dir / "branch.txt"
+    if branch:
+        marker.write_text(branch, encoding="utf-8")
+    elif marker.exists():
+        marker.unlink()
+
+
+def remembered_preview_branch(project_id: str) -> str | None:
+    marker = PREVIEW_ROOT / project_id / "branch.txt"
+    if not marker.is_file():
+        return None
+    value = marker.read_text(encoding="utf-8").strip()
+    return value or None
+
+
+def _write_preview_files(project_id: str, web: Path | None = None) -> Path:
     preview_dir = PREVIEW_ROOT / project_id
     preview_dir.mkdir(parents=True, exist_ok=True)
     (preview_dir / "server.js").write_text(_SERVER_JS, encoding="utf-8")
-    (preview_dir / "index.html").write_text(_INDEX_HTML, encoding="utf-8")
+    (preview_dir / "index.html").write_text(preview_index_html(web) if web else _INDEX_HTML, encoding="utf-8")
     return preview_dir
 
 

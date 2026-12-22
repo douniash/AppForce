@@ -75,6 +75,16 @@ export async function apiUpload<T>(path: string, body: Blob, contentType: string
   return readJson<T>(res, res.statusText);
 }
 
+export async function apiBlob(path: string): Promise<Blob> {
+  const res = await apiFetch(path);
+  redirectIfSignedOut(res);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as ApiError | null;
+    throw new Error(apiErrorMessage(body, res.statusText));
+  }
+  return res.blob();
+}
+
 export async function apiDelete<T>(path: string): Promise<T> {
   const res = await apiFetch(path, { method: "DELETE" });
   return readJson<T>(res, res.statusText);

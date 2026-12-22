@@ -69,7 +69,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             <FactoryRun projectId={projectId} onProjectStatus={(status) => setProject((current) => (current ? { ...current, status } : current))} />
           )}
           {tab === "maintenance" && maintenance && <MaintenancePanel projectId={projectId} />}
-          {tab === "repository" && <RepositoryPanel projectId={projectId} />}
+          {tab === "repository" && <RepositoryPanel projectId={projectId} maintenance={maintenance} />}
           {tab === "cost" && <CostPanel projectId={projectId} />}
         </div>
       </div>

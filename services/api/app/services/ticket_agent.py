@@ -85,6 +85,12 @@ def apply_ticket(db: Session, project: Project, ticket: MaintenanceTicket, task:
     if not is_project_checkout(repo):
         raise WorktreeError("The local repository checkout is missing")
     path = prepare_ticket_worktree(repo, project.id, task.run_id, task.key, ticket.branch)
+    from app.services.maintenance import MaintenanceError, include_develop_in_ticket
+
+    try:
+        include_develop_in_ticket(project.id, ticket.branch)
+    except MaintenanceError as exc:
+        raise WorktreeError(exc.message) from exc
     system = (
         "You are the Ticket Agent for AppForge. "
         "Carry out the maintenance ticket. "

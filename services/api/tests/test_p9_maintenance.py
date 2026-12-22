@@ -246,3 +246,109 @@ def test_approve_repairs_checkout_that_git_resolves_to_parent(client, tmp_path, 
     parent_heads = subprocess.run(["git", "branch", "--list", "ticket/*"], cwd=parent, capture_output=True, text=True, check=True)
     assert parent_heads.stdout.strip() == ""
     assert Path(broken / "README.md").is_file()
+
+
+def test_maintenance_source_preview_download_and_commits(client):
+    uploaded = client.post(
+        "/maintenance/upload?name=Source%20Demo",
+        content=_zip_bytes(),
+        headers={"Content-Type": "application/zip"},
+    )
+    project_id = uploaded.json()["id"]
+    client.post(f"/projects/{project_id}/storage", json={"destination": "local"})
+
+    source = client.get(f"/maintenance/{project_id}/source")
+    assert source.status_code == 200, source.text
+    assert "package.json" in source.json()["files"]
+    assert "develop" in source.json()["branches"]
+
+    preview = client.get(f"/maintenance/{project_id}/source/file", params={"path": "package.json"})
+    assert preview.status_code == 200, preview.text
+    assert "next" in preview.json()["content"]
+
+    blocked = client.get(f"/maintenance/{project_id}/source/file", params={"path": "../package.json"})
+    assert blocked.status_code == 422
+
+    download = client.get(f"/maintenance/{project_id}/source/download")
+    assert download.status_code == 200, download.text
+    assert download.headers["content-type"].startswith("application/zip")
+    assert download.content[:2] == b"PK"
+
+    commits = client.get(f"/maintenance/{project_id}/commits")
+    assert commits.status_code == 200, commits.text
+    assert commits.json()["commits"]
+    assert any(row["branch"] == "develop" for row in commits.json()["branches"])
+
+
+def test_mark_complete_keeps_earlier_ticket_changes(client):
+    from app.services.worktree import REPOS_ROOT
+
+    uploaded = client.post(
+        "/maintenance/upload?name=Keep%20Changes",
+        content=_zip_bytes(),
+        headers={"Content-Type": "application/zip"},
+    )
+    project_id = uploaded.json()["id"]
+    client.post(f"/projects/{project_id}/storage", json={"destination": "local"})
+    client.post(f"/projects/{project_id}/profiles/confirm", json={"profiles": ["web-next"]})
+
+    first = client.post(
+        f"/projects/{project_id}/tickets",
+        json={"title": "Light theme", "body": "Change theme to light", "kind": "update"},
+    )
+    first_id = first.json()["id"]
+    client.post(f"/tickets/{first_id}/plan")
+    approved = client.post(f"/tickets/{first_id}/decide", json={"decision": "approved"})
+    branch = approved.json()["branch"]
+    repo = REPOS_ROOT / project_id
+    subprocess.run(["git", "checkout", branch], cwd=repo, check=True, capture_output=True)
+    (repo / "theme.css").write_text("body { background: white; }\n", encoding="utf-8")
+    subprocess.run(["git", "add", "theme.css"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "Light theme"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "checkout", "develop"], cwd=repo, check=True, capture_output=True)
+
+    done = client.post(f"/tickets/{first_id}/complete")
+    assert done.status_code == 200, done.text
+    develop_files = subprocess.run(
+        ["git", "ls-tree", "-r", "--name-only", "develop"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "theme.css" in develop_files.stdout
+
+    second = client.post(
+        f"/projects/{project_id}/tickets",
+        json={"title": "Italic font", "body": "Change font with italic", "kind": "update"},
+    )
+    second_id = second.json()["id"]
+    client.post(f"/tickets/{second_id}/plan")
+    next_ticket = client.post(f"/tickets/{second_id}/decide", json={"decision": "approved"})
+    next_files = subprocess.run(
+        ["git", "ls-tree", "-r", "--name-only", next_ticket.json()["branch"]],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "theme.css" in next_files.stdout
+
+    source = client.get(f"/maintenance/{project_id}/source")
+    assert source.status_code == 200, source.text
+    assert source.json()["changes"]["theme.css"] == "added"
+    preview = client.get(f"/maintenance/{project_id}/source/file", params={"path": "theme.css"})
+    assert preview.status_code == 200, preview.text
+    kinds = {row["kind"] for row in preview.json()["lines"]}
+    assert "added" in kinds
+
+
+def test_push_branch_refuses_main(tmp_path):
+    from app.services.github_publish import PublishError, push_branch
+
+    try:
+        push_branch(tmp_path, "main")
+    except PublishError as exc:
+        assert "main" in str(exc)
+    else:
+        raise AssertionError("pushing main must be refused")

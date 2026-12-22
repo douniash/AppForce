@@ -124,6 +124,18 @@ def _assert_not_protected(branch: str) -> None:
         raise PublishError(f"Refusing to push protected branch {branch}")
 
 
+def push_branch(local: Path, branch: str) -> None:
+    """Push one project branch to origin. Never pushes main or master."""
+    name = (branch or "").strip()
+    if not name or name.startswith("-") or ".." in name or name.startswith("refs/"):
+        raise PublishError("Branch name is not valid")
+    _assert_not_protected(name)
+    remotes = _git(local, ["remote"])
+    if "origin" not in remotes.split():
+        raise PublishError("The project repository has no GitHub remote")
+    _git(local, ["push", "-u", "origin", f"refs/heads/{name}:refs/heads/{name}"])
+
+
 def _copy_workspace(project_id: str, dest: Path) -> None:
     source = workspace_dir(project_id)
     for path in source.rglob("*"):

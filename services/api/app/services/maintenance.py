@@ -28,12 +28,19 @@ from app.models.tables import (
 from app.orchestration.common import ACTIVE_RUN_STATUSES, _utcnow
 from app.orchestration.gates import promote_ready_tasks
 from app.services.connect_repo import ConnectRepoError, connect_existing_repo
-from app.services.github_publish import PublishError, _ensure_remote, _owner, github_ready
+from app.services.cost import notify_once
+from app.services.github_publish import PublishError, _ensure_remote, _owner, github_ready, push_branch
 from app.services.intelligence import latest_intelligence, store_intelligence
 from app.services.stack_detect import ACTIVE_PROFILES, detect_stack
 from app.services.teams import ensure_default_team
 from app.services.github_publish import is_project_checkout
-from app.services.preview import preview_status, start_web_preview, stop_preview
+from app.services.preview import (
+    preview_status,
+    remember_preview_branch,
+    remembered_preview_branch,
+    start_web_preview,
+    stop_preview,
+)
 from app.services.worktree import REPOS_ROOT, WORKTREES_ROOT, WorktreeError, ensure_project_repo
 
 MAX_ZIP_BYTES = 40 * 1024 * 1024
@@ -225,7 +232,8 @@ def plan_ticket(db: Session, ticket: MaintenanceTicket) -> MaintenanceTicket:
         "1. Read the repository intelligence.\n"
         "2. Apply the requested change on the ticket branch.\n"
         "3. Run the existing tests.\n"
-        "4. Review the diff. The change stays on the ticket branch."
+        "4. Review the diff.\n"
+        "5. Mark complete merges the ticket into develop and pushes develop."
     )
     ticket.status = "awaiting_approval"
     db.commit()
@@ -264,13 +272,67 @@ def decide_ticket(db: Session, ticket: MaintenanceTicket, decision: str) -> Main
 def complete_ticket(db: Session, ticket: MaintenanceTicket) -> MaintenanceTicket:
     if ticket.status not in {"running", "blocked"}:
         raise MaintenanceError("not_completeable", "Only a running or blocked ticket can be marked complete")
+    project = db.get(Project, ticket.project_id)
+    if project is None:
+        raise MaintenanceError("not_found", "Project not found", 404)
+    if not ticket.branch:
+        raise MaintenanceError("missing_branch", "Ticket branch is missing")
+    land_ticket_on_develop(db, project, ticket)
     now = datetime.now(timezone.utc)
     ticket.status = "archived"
     ticket.completed_at = now
     ticket.archived_at = now
     db.commit()
     db.refresh(ticket)
+    try:
+        refresh_running_preview(db, project, _default_preview_branch(db, project.id))
+    except MaintenanceError:
+        pass
     return ticket
+
+
+def land_ticket_on_develop(db: Session, project: Project, ticket: MaintenanceTicket) -> None:
+    local = _checkout(project.id)
+    branch = ticket.branch or ""
+    _commit_branch_changes(local, branch, f"Complete ticket: {ticket.title}")
+    develop = _branch_checkout(local, "develop")
+    _fetch_develop(local)
+    if _has_origin(local):
+        _merge_into(develop, "origin/develop", "Update develop from GitHub")
+    _merge_into(develop, branch, f"Complete ticket: {ticket.title}")
+    binding = db.get(RepositoryBinding, project.id)
+    if binding and binding.remote_url:
+        pushed = publish_ticket_branch(db, project, branch)
+        if not pushed.get("pushed"):
+            raise MaintenanceError("github_push_failed", str(pushed.get("reason") or "GitHub push failed"), 503)
+        develop_push = publish_ticket_branch(db, project, "develop")
+        if not develop_push.get("pushed"):
+            raise MaintenanceError("github_push_failed", str(develop_push.get("reason") or "GitHub push failed"), 503)
+    _absorb_develop_into_open_tickets(db, project, ticket.id)
+
+
+def include_develop_in_ticket(project_id: str, branch: str) -> None:
+    local = _checkout(project_id)
+    path = _branch_checkout(local, branch)
+    _merge_into(path, "develop", "Keep completed ticket changes")
+
+
+def _absorb_develop_into_open_tickets(db: Session, project: Project, completed_id: str) -> None:
+    tickets = db.scalars(
+        select(MaintenanceTicket).where(
+            MaintenanceTicket.project_id == project.id,
+            MaintenanceTicket.id != completed_id,
+            MaintenanceTicket.status.in_(("running", "blocked")),
+            MaintenanceTicket.branch.is_not(None),
+        )
+    ).all()
+    for row in tickets:
+        if not row.branch:
+            continue
+        include_develop_in_ticket(project.id, row.branch)
+        binding = db.get(RepositoryBinding, project.id)
+        if binding and binding.remote_url:
+            publish_ticket_branch(db, project, row.branch)
 
 
 def start_maintenance_preview(db: Session, project: Project, branch: str | None = None) -> dict:
@@ -286,6 +348,7 @@ def start_maintenance_preview(db: Session, project: Project, branch: str | None 
     except (WorktreeError, RuntimeError) as exc:
         raise MaintenanceError("preview_failed", str(exc), 503) from exc
     started["branch"] = chosen
+    remember_preview_branch(project.id, chosen)
     return started
 
 
@@ -298,8 +361,267 @@ def stop_maintenance_preview(project_id: str) -> dict:
 
 def maintenance_preview_status(project_id: str) -> dict:
     status = preview_status(project_id)
-    status["branch"] = None
+    status["branch"] = remembered_preview_branch(project_id) if status.get("status") == "running" else None
     return status
+
+
+def refresh_running_preview(db: Session, project: Project, branch: str) -> None:
+    status = preview_status(project.id)
+    if status.get("status") != "running":
+        return
+    start_maintenance_preview(db, project, branch)
+
+
+def publish_ticket_branch(db: Session, project: Project, branch: str) -> dict:
+    binding = db.get(RepositoryBinding, project.id)
+    if binding is None or not binding.remote_url:
+        return {"pushed": False, "branch": branch, "reason": "no_remote"}
+    local = REPOS_ROOT / project.id
+    if not is_project_checkout(local):
+        raise MaintenanceError("missing_checkout", "The local repository checkout is missing", 404)
+    try:
+        push_branch(local, branch)
+    except PublishError as exc:
+        notify_once(
+            db,
+            project_id=project.id,
+            type=f"github.push.{branch}",
+            title="GitHub push failed",
+            body=str(exc)[:500],
+        )
+        db.commit()
+        return {"pushed": False, "branch": branch, "reason": str(exc)[:500]}
+    return {"pushed": True, "branch": branch, "reason": None}
+
+
+def sync_project_branches(db: Session, project: Project) -> dict:
+    local = _checkout(project.id)
+    binding = db.get(RepositoryBinding, project.id)
+    branches = _local_branches(local)
+    results = []
+    if binding and binding.remote_url:
+        for branch in branches:
+            if branch in {"main", "master", "develop"}:
+                continue
+            results.append(publish_ticket_branch(db, project, branch))
+    return {"branches": branch_sync_status(project.id), "pushed": results}
+
+
+def branch_sync_status(project_id: str) -> list[dict]:
+    local = REPOS_ROOT / project_id
+    if not is_project_checkout(local):
+        return []
+    rows = []
+    remote_heads = _remote_heads(local)
+    for branch in _local_branches(local):
+        local_sha = _git(local, ["rev-parse", branch])
+        remote_sha = remote_heads.get(branch, "")
+        rows.append(
+            {
+                "branch": branch,
+                "sha": local_sha,
+                "on_github": bool(remote_sha) and remote_sha == local_sha,
+                "remote_sha": remote_sha or None,
+            }
+        )
+    return rows
+
+
+def project_source(project_id: str, branch: str | None = None) -> dict:
+    local = _checkout(project_id)
+    chosen = _safe_branch(local, branch or "develop")
+    base = _previous_completed_ref(local, chosen)
+    current = _git(local, ["ls-tree", "-r", "--name-only", chosen]).splitlines()
+    changes = _file_changes(local, base, chosen)
+    files = list(current)
+    for path, kind in changes.items():
+        if kind == "removed" and path not in files:
+            files.append(path)
+    files.sort()
+    return {
+        "branch": chosen,
+        "base": base,
+        "files": files,
+        "changes": changes,
+        "branches": _local_branches(local),
+    }
+
+
+def project_file(project_id: str, path: str, branch: str | None = None) -> dict:
+    local = _checkout(project_id)
+    chosen = _safe_branch(local, branch or "develop")
+    relative = _safe_path(path)
+    base = _previous_completed_ref(local, chosen)
+    current_files = set(_git(local, ["ls-tree", "-r", "--name-only", chosen]).splitlines())
+    previous_files = set(_git(local, ["ls-tree", "-r", "--name-only", base]).splitlines()) if base else set()
+    if relative not in current_files and relative not in previous_files:
+        raise MaintenanceError("not_found", "File is not in this branch", 404)
+    current_text, current_binary, current_size, current_truncated = _read_blob(local, chosen, relative) if relative in current_files else ("", False, 0, False)
+    previous_text, previous_binary, _, _ = _read_blob(local, base, relative) if base and relative in previous_files else ("", False, 0, False)
+    binary = current_binary or previous_binary
+    lines = [] if binary else _diff_lines(previous_text, current_text if relative in current_files else "")
+    return {
+        "branch": chosen,
+        "base": base,
+        "path": relative,
+        "binary": binary,
+        "truncated": current_truncated,
+        "content": current_text,
+        "size": current_size,
+        "change": "removed" if relative not in current_files else ("added" if relative not in previous_files else ("edited" if previous_text != current_text else None)),
+        "lines": lines,
+    }
+
+
+def project_archive(project_id: str, branch: str | None = None) -> tuple[str, bytes]:
+    local = _checkout(project_id)
+    chosen = _safe_branch(local, branch or "develop")
+    raw = subprocess.run(
+        ["git", "archive", "--format=zip", chosen],
+        cwd=local,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    if raw.returncode != 0:
+        detail = (raw.stderr or b"git archive failed").decode("utf-8", "replace").strip()
+        raise MaintenanceError("git_failed", detail[:500], 503)
+    filename = f"{project_id[:8]}-{chosen.replace('/', '-')}.zip"
+    return filename, raw.stdout or b""
+
+
+def project_commits(project_id: str) -> dict:
+    local = _checkout(project_id)
+    log = _git(local, ["log", "--all", "--date=iso-strict", "--format=%H%x09%ad%x09%s%x09%D"])
+    commits = []
+    for line in log.splitlines():
+        sha, _, rest = line.partition("\t")
+        date, _, rest = rest.partition("\t")
+        subject, _, refs = rest.partition("\t")
+        commits.append({"sha": sha, "date": date, "subject": subject, "refs": refs})
+    return {"commits": commits, "branches": branch_sync_status(project_id)}
+
+
+def _previous_completed_ref(local: Path, branch: str) -> str | None:
+    if branch != "develop":
+        return "develop" if "develop" in _local_branches(local) else None
+    parent = subprocess.run(
+        ["git", "rev-parse", "--verify", "develop^"],
+        cwd=local,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if parent.returncode != 0:
+        return None
+    return (parent.stdout or "").strip() or None
+
+
+def _file_changes(local: Path, base: str | None, branch: str) -> dict[str, str]:
+    if not base:
+        return {}
+    raw = _git(local, ["diff", "--name-status", base, branch])
+    changes: dict[str, str] = {}
+    for line in raw.splitlines():
+        status, _, path = line.partition("\t")
+        path = path.strip()
+        if not path:
+            continue
+        if status.startswith("A"):
+            changes[path] = "added"
+        elif status.startswith("D"):
+            changes[path] = "removed"
+        else:
+            changes[path] = "edited"
+    return changes
+
+
+def _read_blob(local: Path, ref: str, relative: str) -> tuple[str, bool, int, bool]:
+    raw = subprocess.run(
+        ["git", "show", f"{ref}:{relative}"],
+        cwd=local,
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    if raw.returncode != 0:
+        detail = (raw.stderr or b"git show failed").decode("utf-8", "replace").strip()
+        raise MaintenanceError("git_failed", detail[:500], 503)
+    payload = raw.stdout or b""
+    binary = b"\0" in payload[:8000]
+    text = "" if binary else payload[:100_000].decode("utf-8", "replace")
+    return text, binary, len(payload), (not binary) and len(payload) > 100_000
+
+
+def _diff_lines(previous: str, current: str) -> list[dict]:
+    import difflib
+
+    old = previous.splitlines()
+    new = current.splitlines()
+    rows: list[dict] = []
+    matcher = difflib.SequenceMatcher(a=old, b=new)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            rows.extend({"text": line, "kind": "same"} for line in new[j1:j2])
+        elif tag == "insert":
+            rows.extend({"text": line, "kind": "added"} for line in new[j1:j2])
+        elif tag == "delete":
+            rows.extend({"text": line, "kind": "removed"} for line in old[i1:i2])
+        else:
+            rows.extend({"text": line, "kind": "removed"} for line in old[i1:i2])
+            rows.extend({"text": line, "kind": "edited"} for line in new[j1:j2])
+    return rows
+
+
+def _checkout(project_id: str) -> Path:
+    local = REPOS_ROOT / project_id
+    if not is_project_checkout(local):
+        raise MaintenanceError("missing_checkout", "The local repository checkout is missing", 404)
+    return local
+
+
+def _remote_heads(local: Path) -> dict[str, str]:
+    if not _has_origin(local):
+        return {}
+    remote = subprocess.run(
+        ["git", "ls-remote", "--heads", "origin"],
+        cwd=local,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if remote.returncode != 0:
+        return {}
+    heads: dict[str, str] = {}
+    for line in (remote.stdout or "").splitlines():
+        sha, _, ref = line.partition("\t")
+        name = ref.strip().removeprefix("refs/heads/")
+        if sha and name:
+            heads[name] = sha.strip()
+    return heads
+
+
+def _local_branches(local: Path) -> list[str]:
+    listed = _git(local, ["for-each-ref", "--format=%(refname:short)", "refs/heads"])
+    return [line for line in listed.splitlines() if line]
+
+
+def _safe_branch(local: Path, branch: str) -> str:
+    name = (branch or "").strip()
+    if not name or name.startswith("-") or ".." in name or "\\" in name:
+        raise MaintenanceError("invalid_branch", "Branch name is not valid", 422)
+    if name not in _local_branches(local):
+        raise MaintenanceError("missing_branch", f"Branch {name} is missing", 409)
+    return name
+
+
+def _safe_path(path: str) -> str:
+    relative = (path or "").replace("\\", "/").strip()
+    if not relative or relative.startswith("/") or ".." in Path(relative).parts:
+        raise MaintenanceError("invalid_path", "File path is not valid", 422)
+    return relative
 
 
 def _default_preview_branch(db: Session, project_id: str) -> str:
@@ -357,7 +679,7 @@ def ticket_source(db: Session, ticket: MaintenanceTicket) -> dict:
     return {
         "branch": branch,
         "base": "develop",
-        "files": files[:400],
+        "files": files,
         "commits": commits,
         "diff": diff[:20000],
     }
@@ -479,6 +801,102 @@ def _init_local_git(local: Path) -> None:
     _git(local, ["config", "user.email", "noreply@users.noreply.github.com"])
     _git(local, ["add", "."])
     _git(local, ["commit", "-m", "Import uploaded project"])
+
+
+_GIT_ID = ["-c", "user.name=AppForge", "-c", "user.email=noreply@users.noreply.github.com"]
+
+
+def _has_origin(local: Path) -> bool:
+    remotes = subprocess.run(
+        ["git", "remote"],
+        cwd=local,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    return remotes.returncode == 0 and "origin" in (remotes.stdout or "").split()
+
+
+def _fetch_develop(local: Path) -> None:
+    if not _has_origin(local):
+        return
+    subprocess.run(
+        ["git", "fetch", "origin", "develop"],
+        cwd=local,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def _branch_checkout(local: Path, branch: str) -> Path:
+    from app.services.worktree import list_worktrees
+
+    for path, name in list_worktrees(local):
+        if name == branch and path.exists():
+            return path
+    path = WORKTREES_ROOT / local.name / "branch-checkout" / branch.replace("/", "-")
+    if path.exists() and (path / ".git").exists():
+        return path
+    if path.exists():
+        shutil.rmtree(path, ignore_errors=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _git(local, ["worktree", "add", str(path), branch])
+    return path
+
+
+def _commit_branch_changes(local: Path, branch: str, message: str) -> None:
+    path = _branch_checkout(local, branch)
+    status = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if status.returncode != 0 or not (status.stdout or "").strip():
+        return
+    _git(path, ["add", "-A"])
+    result = subprocess.run(
+        ["git", *_GIT_ID, "commit", "-m", message],
+        cwd=path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "git commit failed").strip()
+        raise MaintenanceError("git_failed", detail[:500], 503)
+
+
+def _merge_into(path: Path, source: str, message: str) -> None:
+    ancestor = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", source, "HEAD"],
+        cwd=path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if ancestor.returncode == 0:
+        return
+    result = subprocess.run(
+        ["git", *_GIT_ID, "merge", "--no-ff", "-m", message, source],
+        cwd=path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if result.returncode == 0:
+        return
+    subprocess.run(["git", "merge", "--abort"], cwd=path, capture_output=True, text=True, timeout=30, check=False)
+    detail = (result.stderr or result.stdout or "git merge failed").strip()
+    raise MaintenanceError("merge_conflict", detail[:500], 409)
 
 
 def _ensure_ticket_branch(project_id: str, branch: str) -> None:

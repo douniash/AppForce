@@ -655,6 +655,17 @@ def _run_ticket_agent_task(db: Session, run: WorkflowRun, task: Task) -> None:
         release_ticket_worktree(ensure_project_repo(db, project), project.id, run.id, task.key)
     except WorktreeError:
         pass
+    if ticket.branch:
+        from app.services.maintenance import MaintenanceError, publish_ticket_branch, refresh_running_preview
+
+        try:
+            publish_ticket_branch(db, project, ticket.branch)
+        except MaintenanceError:
+            pass
+        try:
+            refresh_running_preview(db, project, ticket.branch)
+        except MaintenanceError:
+            pass
     on_task_finished(db, task.id)
 
 

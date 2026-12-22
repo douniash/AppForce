@@ -52,6 +52,11 @@ test("existing repositories can be connected and scanned", () => {
   assert.match(workspace, /<RepositoryPanel/);
   assert.match(repositoryPanel, /Connect existing repository/);
   assert.match(repositoryPanel, /Scan repository/);
+  assert.match(repositoryPanel, /Loading repository/);
+  assert.match(repositoryPanel, /Reading the files and commits/);
+  assert.match(repositoryPanel, /Loading file/);
+  assert.match(repositoryPanel, /repository-spinner/);
+  assert.match(css, /\.repository-spinner/);
 });
 
 test("agents page shows scores and models page can run a benchmark", () => {
@@ -215,6 +220,22 @@ test("maintenance screens cover intake, tickets, and source control", () => {
   assert.match(detail, /Confirm profiles/);
   assert.match(detail, /Mark complete/);
   assert.match(detail, /Source control/);
+  assert.match(repositoryPanel, /Download source/);
+  assert.match(repositoryPanel, /source\/file/);
+  assert.match(repositoryPanel, /source-tree/);
+  assert.match(repositoryPanel, /source-changed/);
+  assert.match(repositoryPanel, /folderChanged/);
+  assert.match(css, /\.source-changed/);
+  assert.match(repositoryPanel, /is-added/);
+  assert.match(repositoryPanel, /is-edited/);
+  assert.match(repositoryPanel, /is-removed/);
+  assert.match(css, /\.source-line\.is-added/);
+  assert.match(css, /\.source-line\.is-removed/);
+  assert.match(repositoryPanel, /<details/);
+  assert.match(css, /\.source-tree/);
+  assert.match(repositoryPanel, /Commits/);
+  assert.match(repositoryPanel, /on GitHub/);
+  assert.match(css, /\.source-split/);
   assert.match(detail, /Keep local git/);
   const overview = readFileSync(join(root, "app", "projects", "[id]", "project-overview.tsx"), "utf8");
   assert.match(detail, /New ticket/);

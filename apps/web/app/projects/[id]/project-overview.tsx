@@ -91,7 +91,7 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
   }
 
   async function openLiveSite() {
-    if (siteUp && preview?.url) {
+    if (siteUp && preview?.url && preview.branch === previewBranch) {
       window.open(preview.url, "_blank", "noopener,noreferrer");
       return;
     }
